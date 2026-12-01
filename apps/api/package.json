@@ -12,7 +12,8 @@
     "crm:seed": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js dist/seedCrm.js",
     "crm:reset-demo": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js dist/seedCrm.js --reset",
     "crm:test": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js --test dist/lib/crm/*.test.js dist/lib/retentionPlan.test.js",
-    "crm:e2e": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js scripts/access-e2e.mjs"
+    "crm:e2e": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js scripts/access-e2e.mjs",
+    "ai:simulate": "tsc -p tsconfig.json && node -r ./dist/crmDevEnv.js scripts/ai-simulate.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.637.0",

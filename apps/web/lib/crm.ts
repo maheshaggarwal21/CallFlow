@@ -78,6 +78,8 @@ export type LeadRow = {
   /** how many times this number came in: first enquiry + re-enquiries (client, 17 Nov 2026) */
   times_seen: number;
   last_call: LastCall; bucket?: "due_now" | "overdue" | "new" | "retry" | "later";
+  /** what the after-5pm AI did (client, 1 Dec 2026): queued = OmniDim has it; null = never sent to it */
+  ai_status?: string | null;
 };
 export type QueueResponse = {
   server_now: string;
@@ -92,7 +94,7 @@ export type CallInfo = {
   audio_urls: { opus: string; mp3: string } | null; audio_format: string | null; audio_state: "ok" | "expired" | "missing";
 };
 export type TimelineEntry =
-  | { type: "interaction"; at: string; id: string; kind: "call_outcome" | "system" | "reenquiry"; code: Code | null; reason: string | null; employee_id: string | null;
+  | { type: "interaction"; at: string; id: string; kind: "call_outcome" | "system" | "reenquiry" | "ai_call" | "whatsapp"; code: Code | null; reason: string | null; employee_id: string | null;
       note: string | null; next_followup_at: string | null; employee_name: string | null;
       meta: Record<string, unknown> | null; call: CallInfo | null }
   | { type: "call"; at: string; call: CallInfo };

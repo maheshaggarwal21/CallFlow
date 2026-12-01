@@ -100,6 +100,8 @@ function Star({ call, isOwner, onChanged }: { call: CallInfo; isOwner: boolean; 
   );
 }
 
+const AI_PURPLE = "#7c3aed";
+
 function Entry({ e, first, isOwner, onChanged }: { e: TimelineEntry; first: boolean; isOwner: boolean; onChanged: () => void }) {
   const { meta } = useCrmCodes();
   // Contacted entries (a form or a recording) glow; the latest one pulses strongest
@@ -129,6 +131,24 @@ function Entry({ e, first, isOwner, onChanged }: { e: TimelineEntry; first: bool
           <><Tag tone="gold" title="A recording of this number with no form saved against it">No form</Tag>
             <b style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>{mmss(e.call.duration_secs)}</b><Star call={e.call} isOwner={isOwner} onChanged={onChanged} /></>)}
         <Audio call={e.call} />
+      </li>
+    );
+  }
+  // the after-5pm AI (client, 1 Dec 2026): its calls with the summary, recording and what the WhatsApp tool did
+  if (e.kind === "ai_call" || e.kind === "whatsapp") {
+    const o = (e.meta as { omnidim?: { recording_url?: string | null; whatsapp_tool?: string; lead_interest?: string | null } } | null)?.omnidim;
+    return (
+      <li style={{ ...box, background: "#f5f0ff", borderColor: "#e0d4fb" }}>{dot(AI_PURPLE)}
+        <div style={{ fontSize: 12.5 }}><b style={{ color: AI_PURPLE }}>🤖 {e.kind === "ai_call" ? "OmniDim call" : "WhatsApp"}</b> · <span style={{ color: R.mute }}>{when(e.at)}</span></div>
+        <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.45, overflowWrap: "anywhere" }}>{e.note}</div>
+        {o && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+          <Tag tone={o.whatsapp_tool === "sent" ? "ok" : "neu"} title="Did the agent send the ₹299 link during the call?">WhatsApp during call: {o.whatsapp_tool ?? "not called"}</Tag>
+          {o.lead_interest && <Tag title="What the agent heard">Interest: {String(o.lead_interest).slice(0, 80)}</Tag>}
+        </div>}
+        {o?.recording_url && <div style={{ marginTop: 8 }}>
+          <audio controls preload="none" src={o.recording_url} style={{ width: "100%", height: 32 }} />
+          <a href={o.recording_url} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: AI_PURPLE }}>Open the recording</a>
+        </div>}
       </li>
     );
   }

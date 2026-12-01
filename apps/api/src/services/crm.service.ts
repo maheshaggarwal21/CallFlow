@@ -284,7 +284,7 @@ export function leadFilters(f: Filters, values: unknown[], meId?: string): strin
 
 export const LEAD_LIST_COLS = `
   l.id, l.lead_code, l.version, l.name, l.phone10, l.source, l.campaign, l.status, l.current_code, l.attempts,
-  l.last_contacted_at, l.next_followup_at, l.created_at, l.amount, l.tags, l.has_guitar, l.preferred_class_time,
+  l.last_contacted_at, l.next_followup_at, l.created_at, l.amount, l.tags, l.has_guitar, l.preferred_class_time, l.ai_status,
   -- how many times this number came in: the first enquiry + each re-enquiry (client, 17 Nov 2026)
   (1 + (SELECT COUNT(*) FROM lead_interactions ri WHERE ri.lead_id = l.id AND ri.kind = 'reenquiry'))::int AS times_seen,
   CASE WHEN l.locked_until > NOW() THEN k.name END AS locked_by_name,
@@ -488,11 +488,11 @@ async function externalIdKnown(client: PoolClient, id: string): Promise<boolean>
  * → that lead is reopened and tagged "re-enquired" (no duplicate). Each row runs
  * in its own transaction so one bad row never loses the others.
  */
-export async function ingestRows(input: unknown[], now = new Date()): Promise<IngestResult[]> {
+export async function ingestRows(input: unknown[], now = new Date(), onCreated?: (leadId: string) => void): Promise<IngestResult[]> {
   const out: IngestResult[] = [];
   const [codes, reps] = await Promise.all([
     getCodes(),
-    pool.query("SELECT id, name FROM employees WHERE role <> 'owner' AND status = 'active'").then((r) => r.rows as { id: string; name: string }[]),
+    pool.query("SELECT id, name FROM employees WHERE role <> 'owner' AND status = 'active' AND NOT is_system").then((r) => r.rows as { id: string; name: string }[]),
   ]);
   for (const [index, raw] of input.entries()) {
     const parsed = ingestRowSchema.safeParse(raw);
@@ -557,6 +557,7 @@ export async function ingestRows(input: unknown[], now = new Date()): Promise<In
       await client.query("UPDATE calls SET lead_id = $1 WHERE phone10 = $2 AND lead_id IS NULL", [l.id, p10]);
       await client.query("COMMIT");
       out.push({ index, external_id: extId, result: "created", lead_code: l.lead_code });
+      onCreated?.(l.id);
     } catch (e) {
       await client.query("ROLLBACK").catch(() => {});
       out.push({ index, external_id: extId, result: "error", error: (e as Error).message.slice(0, 200) });
@@ -571,7 +572,8 @@ export async function ingestRows(input: unknown[], now = new Date()): Promise<In
 function fromSheet(row: z.infer<typeof ingestRowSchema>, codes: CodeSettings, reps: { id: string; name: string }[]) {
   // One letter = a code (unknown ones were just added to Settings); anything else ("NA", "1") is ignored
   const letter = (row.status ?? "").trim().toUpperCase();
-  const code = CODE_RE.test(letter) && codes[letter] ? letter : null;
+  // a code set to "Not used" (Z = "New" in the sheet) means a new lead, not a closed one (client, 1 Dec 2026)
+  const code = CODE_RE.test(letter) && codes[letter] && codes[letter].role !== "unused" ? letter : null;
   const role = code ? codes[code].role : null;
   // Sheet → CallFlow rep: full name, else first name ("SHIVANI" → Shivani Jha), else the only first
   // name starting with it ("Raman" → Ramandeep Kaur)
@@ -614,6 +616,8 @@ export async function applySheetStatuses(input: unknown[]): Promise<SheetStatusR
     if (!CODE_RE.test(letter)) { out.push({ index, result: "ignored" }); continue; }
     try {
       if (!codes[letter]) await addUnknownCode(codes, letter);
+      // "Not used" codes (Z = New) never close a lead from the sheet (client, 1 Dec 2026)
+      if (codes[letter].role === "unused") { out.push({ index, result: "ignored" }); continue; }
       const status = STATUS_OF_ROLE[codes[letter].role];
       // One statement: update + history row when the code differs; otherwise just report the lead
       const { rows: [l] } = await pool.query(

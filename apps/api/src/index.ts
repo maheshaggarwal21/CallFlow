@@ -20,6 +20,8 @@ import connectRoutes from "./routes/connect.routes";
 import { startSessionTidy } from "./services/lineSession.service";
 import devRoutes from "./routes/dev.routes";
 import crmRoutes from "./routes/crm.routes";
+import aiRoutes from "./routes/ai.routes";
+import { startAiJobs } from "./services/aiCalls.service";
 import { DEV_UPLOADS_DIR } from "./services/storage.service";
 import { startReportScheduler } from "./services/report.service";
 import { startUploadWatch } from "./services/uploadWatch.service";
@@ -99,6 +101,8 @@ app.use("/api/v1/pay", payRoutes);
 // code exposes nothing until its migrations have run.
 const CRM_ENABLED = process.env.CRM_ENABLED === "true";
 if (CRM_ENABLED) app.use("/api/v1/crm", crmRoutes);
+// after-5pm AI calls (client, 1 Dec 2026): OmniDim's tool + webhook; off until AI_AFTER5PM_ENABLED=true
+if (CRM_ENABLED) app.use("/api/v1/ai", aiRoutes);
 
 // Dev-only: serve local audio files + test helpers (disabled in production)
 if (process.env.NODE_ENV !== "production") {
@@ -127,4 +131,5 @@ app.listen(port, () => {
   // mails when an office's KoreCall stops sending recordings (client, 21 Nov 2026)
   if (process.env.NODE_ENV === "production") startUploadWatch();
   if (process.env.NODE_ENV === "production") startSessionTidy();
+  if (process.env.NODE_ENV === "production" && CRM_ENABLED) startAiJobs();
 });

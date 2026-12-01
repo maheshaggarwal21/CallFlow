@@ -37,7 +37,7 @@ router.post("/login", loginLimiter, async (req, res) => {
   }
 
   const result = await pool.query(
-    "SELECT id, name, email, role, color_index, password_hash FROM employees WHERE email = $1 AND status = 'active' LIMIT 1",
+    "SELECT id, name, email, role, color_index, password_hash FROM employees WHERE email = $1 AND status = 'active' AND NOT is_system LIMIT 1",
     [email]
   );
 
@@ -81,7 +81,7 @@ const lookupLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: process.env.NOD
 const employeeLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: tooMany });
 const notFound = "No one with that Reg No. Check the number or ask an admin.";
 const findByReg = (reg: number) => pool.query(
-  "SELECT id, name, email, phone, role, color_index, password_hash, team_id FROM employees WHERE employee_code = $1 AND status = 'active' LIMIT 1", [reg]);
+  "SELECT id, name, email, phone, role, color_index, password_hash, team_id FROM employees WHERE employee_code = $1 AND status = 'active' AND NOT is_system LIMIT 1", [reg]);
 
 router.post("/employee/lookup", lookupLimiter, async (req, res) => {
   const p = z.object({ reg_no: regNo }).safeParse(req.body);

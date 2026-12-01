@@ -12,6 +12,7 @@ import {
   leadPatchSchema, queue, queueFilterSchema, reapplyCodeRoles, reconcile, releaseLock, saveOutcome, updateLeadFields,
 } from "../services/crm.service";
 import { audioUrlsFor } from "../services/audioUrls";
+import { aiPresence, maybeQueueAiCall, omniUser } from "../services/aiCalls.service";
 
 // Mounted at /api/v1/crm only when CRM_ENABLED=true (see index.ts).
 const router = Router();
@@ -43,7 +44,10 @@ function requireIngestSecret(req: Request, res: Response, next: NextFunction) {
 
 router.post("/leads/ingest", requireIngestSecret, async (req, res) => {
   const rows = parse(z.array(z.unknown()).min(1).max(MAX_INGEST_ROWS), req.body);
-  return res.json({ results: await ingestRows(rows) });
+  // a new lead in the evening may get an OmniDim AI call (client, 1 Dec 2026); never waited for, never fails the intake
+  return res.json({ results: await ingestRows(rows, undefined, (id) => {
+    maybeQueueAiCall(id).catch((e) => console.error(`[ai] queue failed for lead ${id}: ${(e as Error).message}`));
+  }) });
 });
 
 router.post("/leads/reconcile", requireIngestSecret, async (req, res) => {
@@ -73,7 +77,7 @@ router.get("/me", async (req, res) => {
 router.get("/config", async (_req, res) => {
   const [retry, codes, reps] = await Promise.all([
     getSetting("retry_rules", {}), getCodes(),
-    pool.query("SELECT id, name, color FROM employees WHERE role <> 'owner' AND status = 'active' ORDER BY name"),
+    pool.query("SELECT id, name, color FROM employees WHERE role <> 'owner' AND status = 'active' AND NOT is_system ORDER BY name"),
   ]);
   return res.json({ retry_rules: retry, codes, reps: reps.rows });
 });
@@ -94,8 +98,12 @@ router.post("/presence", leadsAccess, async (req, res) => {
     pool.query("SELECT id, lead_code, name FROM leads WHERE id = ANY($1::uuid[])", [leadIds]),
   ]);
   const lead = new Map(leads.rows.map((l) => [l.id, l]));
+  // OmniDim's face while it holds leads (client, 1 Dec 2026): on the one it is calling
+  const ai = await aiPresence().catch(() => null);
+  const bot = ai ? [{ ...(await omniUser()), color: "#7c3aed", color_index: 0, me: false, ai: true, holding: ai.holding,
+    lead: { id: ai.id, lead_code: ai.lead_code, name: ai.name } }] : [];
   return res.json({
-    people: people.rows.map((p) => ({ ...p, me: p.id === user(req).sub, lead: lead.get(presence.get(p.id)?.lead_id ?? "") ?? null })),
+    people: [...people.rows.map((p) => ({ ...p, me: p.id === user(req).sub, lead: lead.get(presence.get(p.id)?.lead_id ?? "") ?? null })), ...bot],
   });
 });
 

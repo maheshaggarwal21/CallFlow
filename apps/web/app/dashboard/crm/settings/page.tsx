@@ -32,7 +32,40 @@ export default function CrmSettingsPage() {
           <PayStatuses codes={data.values.pay_codes ?? {}} onSaved={() => mutate()} />
         </div>}
       {allowed && <UserColors />}
+      {allowed && <AiPanel />}
     </div>
+  );
+}
+
+type AiSettings = { enabled: boolean; window: string; morning: string; test_numbers: number; template: string; agent: string; calling_number: string;
+  campaign: string | null; omnidim: string; wati: string; secrets: { tool: boolean; webhook: boolean } };
+type AiSummary = { seen: number; pushed: number; called: number; calls: number; minutes: number; cost_usd: number; interested: number; follow_up: number;
+  not_interested: number; unreachable: number; unclear: number; skipped: { reason: string; n: number }[]; whatsapp: { trigger: string; status: string; n: number }[] };
+
+/** After-5pm AI calls (client, 1 Dec 2026): the settings as they are on the server (changed there, not here) and today's numbers. */
+function AiPanel() {
+  const { data: s } = useSWR<AiSettings>("/ai/settings", fetcher);
+  const { data: t } = useSWR<AiSummary>("/ai/summary", fetcher, { refreshInterval: 60_000 });
+  if (!s) return null;
+  const row = (k: string, v: React.ReactNode) => (
+    <tr><td style={{ ...tdStyle, color: R.mute, width: 220 }}>{k}</td><td style={{ ...tdStyle, fontWeight: 600 }}>{v}</td></tr>);
+  const wa = (st: string) => (t?.whatsapp ?? []).filter((w) => w.status === st).reduce((n, w) => n + w.n, 0);
+  return (
+    <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
+      <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>🤖 After-5pm AI calls (OmniDim)</h2>
+      <p style={{ margin: "0 0 10px", fontSize: 12.5, color: R.mute }}>Read only: these are set on the server. New leads in the window are called by the AI; reps come first.</p>
+      <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 720, fontSize: 13 }}><tbody>
+        {row("Switched on", s.enabled ? "Yes" : "No: no lead is sent to OmniDim")}
+        {row("Calling window (IST)", s.window)}
+        {row("Call later / no answer go to reps at", `${s.morning} next morning (Sunday skipped)`)}
+        {row("Test numbers only", s.test_numbers ? `Yes, ${s.test_numbers} number${s.test_numbers === 1 ? "" : "s"}` : "No: every lead")}
+        {row("WhatsApp template", s.template)}
+        {row("OmniDim", `${s.omnidim} · agent ${s.agent} · ${s.calling_number} · campaign ${s.campaign ?? "not set"}`)}
+        {row("WATI", s.wati)}
+        {row("Secrets for OmniDim", s.secrets.tool && s.secrets.webhook ? "set" : "NOT set: OmniDim's calls to CallFlow are refused")}
+        {t && row("Today", `${t.pushed} sent to OmniDim · ${t.called} called (${t.minutes} min, ~$${t.cost_usd}) · ${t.interested} interested · ${t.follow_up} call later · ${t.not_interested} not interested · ${t.unreachable} no answer · WhatsApp ${wa("sent") + wa("mock")} sent, ${wa("failed")} failed`)}
+      </tbody></table>
+    </section>
   );
 }
 

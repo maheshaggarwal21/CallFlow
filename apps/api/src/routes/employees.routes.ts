@@ -76,7 +76,7 @@ const SELECT =
   `SELECT e.id, e.name, e.email, e.phone, e.role, e.status, e.color_index, e.employee_code, e.designation,
           e.fix_salary, e.trial_commission::float, e.trial_commission_type, e.regular_commission::float, e.regular_commission_type,
           e.target_call_secs, e.target_trial, e.target_regular, e.extra_commissions, e.extra_deductions, e.team_id, e.created_at,
-          e.tick_call, e.tick_trial, e.tick_regular, to_char(e.join_date, 'YYYY-MM-DD') AS join_date,
+          e.tick_call, e.tick_trial, e.tick_regular, to_char(e.join_date, 'YYYY-MM-DD') AS join_date, e.is_system,
           ARRAY(SELECT permission FROM employee_permissions p WHERE p.employee_id = e.id) AS permissions,
           (SELECT l.id FROM lines l WHERE l.employee_id = e.id ORDER BY l.line_number LIMIT 1) AS line_id,
           (SELECT i.id FROM intercoms i JOIN lines l ON l.line_number = i.line_number WHERE l.employee_id = e.id ORDER BY l.line_number LIMIT 1) AS intercom_id
@@ -99,7 +99,7 @@ router.use(requireAuth);
 
 router.get("/names", async (_req, res) => {
   const result = await pool.query(
-    "SELECT id, name, color_index, color, employee_code FROM employees WHERE status = 'active' ORDER BY name ASC"
+    "SELECT id, name, color_index, color, employee_code FROM employees WHERE status = 'active' AND NOT is_system ORDER BY name ASC"
   );
   return res.json(result.rows);
 });
@@ -258,7 +258,7 @@ router.get("/payroll", requireOwner, async (req, res) => {
   const b = monthBounds(month);
   if (!b) return bad(res, 400, "month must be YYYY-MM");
   const { rows } = await pool.query(
-    `SELECT ${PAY_COLS} FROM employees e WHERE (e.status = 'active' OR e.left_on >= $1::date) ORDER BY e.name`, [b.from]);
+    `SELECT ${PAY_COLS} FROM employees e WHERE (e.status = 'active' OR e.left_on >= $1::date) AND NOT e.is_system ORDER BY e.name`, [b.from]);
   const pays = await monthPay(rows as PayEmployee[], month, today);
   const out = rows.map((e, i) => {
     const { payments, days: _d, id: _id, ...p } = pays[i];

@@ -21,6 +21,8 @@ const PER_PAGE = 50;
 type Pay = {
   id: string; name: string; linked_to: string; email: string; phone: string; amount: number;
   paid_date: string; mode: string; rep: string; fee_type: string; receipt_url: string | null; created_at: string | null;
+  /** the student's number got the ₹299 link from OmniDim, the after-5pm AI (client, 1 Dec 2026) */
+  omnidim?: boolean;
   /** Status code 1, 2, 3… (named on CRM & Pay Settings); every payment starts on 1. */
   status: string;
 };
@@ -167,7 +169,9 @@ export default function PaymentsPage() {
                     <td style={{ ...td, textAlign: "right", fontWeight: 700, color: C.text, whiteSpace: "nowrap" }}>{inr(p.amount)}</td>
                     <td style={{ ...td, whiteSpace: "nowrap" }}>{dmy(p.paid_date)}</td>
                     <td style={td}>{p.mode ? <Tag label={p.mode} color={C.blue} bg={C.blueLight} style={{ fontSize: 12 }} /> : "—"}</td>
-                    <td style={td}>{p.rep || "—"}</td>
+                    <td style={td}>{p.rep || "—"}
+                      {p.omnidim && <div title="OmniDim (the after-5pm AI) called this student and sent the ₹299 link on WhatsApp"
+                        style={{ marginTop: 2, display: "inline-block", fontSize: 11, fontWeight: 700, color: "#7c3aed", background: "#f5f0ff", borderRadius: 6, padding: "1px 6px" }}>🤖 Handled by OmniDim</div>}</td>
                     <td style={td}><StatusCell code={p.status} codes={codes} codeIds={codeIds} label={codeText}
                       onPick={canGrade ? (c) => grade(p, c) : undefined} /></td>
                     <td style={td}>{p.fee_type ? <Tag label={p.fee_type} color={trial ? C.blue : C.teal} bg={trial ? C.blueLight : C.tealLight} style={{ fontSize: 12 }} /> : "—"}</td>

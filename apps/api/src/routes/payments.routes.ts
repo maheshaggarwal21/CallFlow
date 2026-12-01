@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
+import { aiPaidPhones } from "../services/aiCalls.service";
+import { phone10 } from "../lib/crm/phone";
 import pool from "../db/pool";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/requirePermission";
@@ -51,9 +53,11 @@ router.get("/", async (req, res) => {
     }
   }
   const ids = [...byId.keys()];
-  const [codes, st] = await Promise.all([
+  const [codes, st, ai] = await Promise.all([
     payCodes(),
     ids.length ? pool.query<{ payment_id: string; code: string }>("SELECT payment_id, code FROM payment_status WHERE payment_id = ANY($1)", [ids]) : { rows: [] },
+    // a payment from a number OmniDim sent the ₹299 link to (client, 1 Dec 2026)
+    aiPaidPhones([...new Set([...byId.values()].map((p) => phone10(p.phone)).filter((x): x is string => !!x))]),
   ]);
   const statusOf = new Map(st.rows.map((r) => [r.payment_id, r.code]));
   const payments = [...byId.values()]
@@ -62,6 +66,7 @@ router.get("/", async (req, res) => {
       id: p.id, name: p.name, linked_to: p.linkedTo, email: p.email, phone: p.phone, amount: p.amountPaise / 100,
       paid_date: p.paidDate, mode: p.paymentMode, rep: p.rep, fee_type: p.feeType, receipt_url: p.receiptUrl, created_at: p.createdAt,
       status: statusOf.get(p.id) ?? "1",
+      omnidim: p.rep === "OmniDim" || ai.has(phone10(p.phone) ?? ""),
     }));
   return res.json({ from, to, connected, codes, payments, missing: missing.sort((a, b) => a.name.localeCompare(b.name)) });
 });

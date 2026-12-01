@@ -17,9 +17,12 @@ export type SortState = { sort: string; dir: "asc" | "desc" };
 /** The lead this person is working on (client, 20 Nov 2026): stays highlighted, like a selected row in Google Sheets,
  *  until they touch another lead. The Leads page provides it; each browser has its own. */
 /** Someone on the Leads tab and the lead they are on (client, 1 Dec 2026: faces like Google Sheets). */
-export type Present = { id: string; name: string; color: string | null; color_index: number; me: boolean; lead: { id: string; lead_code: string; name: string | null } | null };
+export type Present = { id: string; name: string; color: string | null; color_index: number; me: boolean; lead: { id: string; lead_code: string; name: string | null } | null;
+  /** OmniDim, the after-5pm AI (client, 1 Dec 2026), and how many leads it holds */
+  ai?: boolean; holding?: number };
 export const presentColor = (p: Present) => p.color || eClr(p.color_index).t;
 /** lead id → the other people on it */
+const AI_LABEL: Record<string, string> = { interested: "interested, link sent", follow_up: "call later", not_interested: "not interested", unreachable: "no answer", unclear: "unclear / not reached" };
 export const PresentOn = createContext<Map<string, Present[]>>(new Map());
 export const ActiveLead = createContext<{ id: string | null; set: (id: string) => void }>({ id: null, set: () => {} });
 
@@ -147,7 +150,10 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                       padding: "0 5px", fontSize: 11, fontWeight: 700, lineHeight: "16px" }}>{p.name.split(" ")[0]}</span>)}
                     {newSince !== undefined && new Date(l.created_at).getTime() > newSince && <Tag tone="ok" title="Arrived while this page was open">new</Tag>}
                     {l.tags?.includes("re-enquired") && <Tag tone="gold">re-enquired</Tag>}
-                    {l.locked_by_name && l.locked_by !== meId && <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>}
+                    {l.locked_by_name && l.locked_by !== meId && (l.ai_status === "queued" && l.locked_by_name === "OmniDim"
+                      ? <Tag tone="gold" title="OmniDim (the AI) is handling this lead after 5 pm; it comes back to the reps when it is done">🤖 OmniDim handling</Tag>
+                      : <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>)}
+                    {l.ai_status && !["queued", "skipped"].includes(l.ai_status) && <Tag title={`OmniDim AI call: ${AI_LABEL[l.ai_status] ?? l.ai_status}. Details in the lead's history.`}>🤖 AI</Tag>}
                   </div>
                 </td>
                 {/* the "times in the database" badge is on the lead form only (client, 17 Nov 2026) */}

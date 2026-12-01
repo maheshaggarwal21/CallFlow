@@ -131,7 +131,7 @@ async function loadReport(q: Record<string, unknown>): Promise<PdfInput | null |
   const ids = who === "all"
     // a Super Admin is in the report only while holding a line (e.g. "WATI LINE"), not as a manager with no calls
     ? (await pool.query(
-        `SELECT id FROM employees e WHERE status = 'active'
+        `SELECT id FROM employees e WHERE status = 'active' AND NOT is_system
            AND (role <> 'owner' OR EXISTS (SELECT 1 FROM lines l WHERE l.employee_id = e.id)) ORDER BY name`)).rows.map((r) => r.id)
     : [who];
   const people = (await employeesStats(ids, start, end)).map(pdfPerson);

@@ -251,10 +251,11 @@ function LeadsBoard() {
         {others.length > 0 && <span style={{ marginLeft: "auto", display: "flex", alignItems: "center" }} aria-label="Also on Leads">
           {others.map((p, i) => (
             <button key={p.id} type="button" onClick={() => jumpTo(p)}
-              title={p.lead ? `${p.name} · on ${p.lead.lead_code}${p.lead.name ? ` (${p.lead.name})` : ""}. Click to go there` : `${p.name} · on Leads`}
+              title={p.ai ? `OmniDim (AI) · calling ${p.lead?.lead_code ?? ""}${(p.holding ?? 0) > 1 ? ` · ${p.holding} leads waiting` : ""}. Click to go there`
+                : p.lead ? `${p.name} · on ${p.lead.lead_code}${p.lead.name ? ` (${p.lead.name})` : ""}. Click to go there` : `${p.name} · on Leads`}
               aria-label={`Go to ${p.name}'s lead`}
               style={{ width: 30, height: 30, borderRadius: "50%", marginLeft: i ? -6 : 0, border: "2px solid #4a3527", background: presentColor(p), color: "#fff",
-                fontWeight: 800, fontSize: 13, cursor: "pointer", padding: 0, display: "grid", placeItems: "center" }}>{p.name.trim().charAt(0).toUpperCase()}</button>
+                fontWeight: 800, fontSize: 13, cursor: "pointer", padding: 0, display: "grid", placeItems: "center" }}>{p.ai ? "🤖" : p.name.trim().charAt(0).toUpperCase()}</button>
           ))}
         </span>}
         {/* due now + overdue + retries whose wait is over: the same count as "View follow-ups (N due)" */}

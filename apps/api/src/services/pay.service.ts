@@ -119,7 +119,7 @@ export async function closeMonths(today: string = istDateKey(new Date())): Promi
   for (let m = LOCK_FROM; openUntil(m) < today; m = nextMonth(m)) {
     if ((await pool.query("SELECT 1 FROM months_closed WHERE month = $1", [m])).rows[0]) continue;
     const b = monthBounds(m)!;
-    const { rows } = await pool.query(`SELECT ${PAY_COLS} FROM employees e WHERE (e.status = 'active' OR e.left_on >= $1::date)`, [b.from]);
+    const { rows } = await pool.query(`SELECT ${PAY_COLS} FROM employees e WHERE (e.status = 'active' OR e.left_on >= $1::date) AND NOT e.is_system`, [b.from]);
     const pays = await livePay(rows as PayEmployee[], m, today);
     const broken = pays.filter((p) => p.error && !/isn't linked/.test(p.error));
     if (broken.length) { console.error(`[pay] ${m} not closed: payments unreadable for ${broken.length} person(s); will try again`); continue; }
@@ -356,7 +356,7 @@ export async function closeDays(today: string = istDateKey(new Date())): Promise
       `INSERT INTO day_targets (employee_id, day, target_call_secs, target_trial, target_regular, tick_call, tick_trial, tick_regular)
        SELECT e.id, $1::date, e.target_call_secs, e.target_trial, e.target_regular, e.tick_call, e.tick_trial, e.tick_regular
        FROM employees e
-       WHERE (e.join_date IS NULL OR e.join_date <= $1::date) AND (e.status = 'active' OR e.left_on >= $1::date)
+       WHERE (e.join_date IS NULL OR e.join_date <= $1::date) AND (e.status = 'active' OR e.left_on >= $1::date) AND NOT e.is_system
        ON CONFLICT DO NOTHING`, [day])).rowCount ?? 0;
   }
   await pool.query(

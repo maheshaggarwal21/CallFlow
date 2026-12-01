@@ -19,6 +19,8 @@ for (const k of [
   "R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
   "RESEND_API_KEY", "REPORT_MAIL_FROM",
   "DEEPGRAM_API_KEY", "OPENAI_API_KEY", "REDIS_URL",
+  // OmniDim stays in mock mode locally: no real AI call ever leaves a local run (client, 1 Dec 2026)
+  "OMNIDIM_API_KEY",
 ]) process.env[k] = "";
 process.env.NODE_ENV = "development";
 process.env.WATI_DRY_RUN = "1";
