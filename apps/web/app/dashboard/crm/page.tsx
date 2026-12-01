@@ -277,7 +277,7 @@ function LeadsBoard() {
           <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setF((x) => ({ ...x, q }))} placeholder="Name or contact…" style={sel("1")} /></label>
         <label style={{ ...filterLabel, flex: "1 1 130px" }}>Lead status
           <select value={statusValue} onChange={(e) => setStatus(e.target.value)} style={sel("1")}>
-            <option value="">All statuses</option><option value="s:new">New</option>
+            <option value="">All statuses</option><option value="s:new">Z · New</option>
             {codes.inUse.map((c) => <option key={c.code} value={`c:${c.code}`}>{c.code} · {c.label}</option>)}
             <option value="s:dropped">Dropped</option>
           </select></label>

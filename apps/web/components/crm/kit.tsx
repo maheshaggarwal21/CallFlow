@@ -4,7 +4,7 @@
 // as Reports / View report: espresso header band, cream cards, beige page, DM Sans.
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { R } from "@/components/report/kit";
-import { inkOn, type Code } from "@/lib/crm";
+import { inkOn, NEW_CODE, type Code } from "@/lib/crm";
 import { useCrmCodes } from "@/hooks/useCrmCodes";
 
 export const CRM_CSS = `
@@ -49,10 +49,12 @@ export function CodeChip({ code, big = false, title }: { code: string | null | u
   );
 }
 
-/** A lead's status as on the sheet: code chip + label in the code's colour; "New" has no code yet. */
+/** A lead's status: code chip + label in the code's colour; a new lead has no code yet and shows as Z · New. */
 export function StatusBadge({ l, wrap = false }: { l: { status: string; current_code: Code | null }; wrap?: boolean }) {
   const { meta, label } = useCrmCodes();
-  if (l.status === "new" || !l.current_code) return <span style={{ display: "inline-block", padding: "2px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, background: "#e7f0fb", color: "#2563a8" }}>New</span>;
+  if (l.status === "new" || (!l.current_code && l.status !== "dropped"))
+    return <span style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12.5, fontWeight: 700 }}><CodeChip code={NEW_CODE} />New</span>;
+  if (!l.current_code) return <span style={{ fontSize: 12.5, fontWeight: 700, color: R.mute }}>Dropped</span>;
   const m = meta(l.current_code);
   const [, fg] = CHIP[m?.kind ?? "retry"];
   return (

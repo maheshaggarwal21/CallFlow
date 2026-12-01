@@ -8,6 +8,8 @@ export const CRM_ENABLED = process.env.NEXT_PUBLIC_CRM_ENABLED === "true";
 // are set by the owner in CRM Settings (/crm/config); the owner can add letters.
 export const CODE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 export type Code = string;
+/** A new lead shows as this code: the school website's code for New (client, 2 Dec 2026; set to "Not used", so never picked). */
+export const NEW_CODE = "Z";
 export type Role = "retry" | "callback" | "paid" | "closed" | "other" | "unused";
 export type CodeSetting = { label: string; role: Role; hours?: number; next_day_at?: string; description?: string; color?: string };
 /** Text colour that stays readable on a picked code colour: dark on light colours, white on dark ones. */
