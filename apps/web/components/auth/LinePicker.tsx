@@ -11,8 +11,11 @@ import { G, glassField, glassLabel } from "./Glass";
 const holderColor = (l: LineOption) => l.holder?.color || eClr(l.holder?.color_index ?? 0).t;
 const taken = (l: LineOption) => !!l.holder || !!l.testing;
 
-export default function LinePicker({ offices, officeId, lineId, onOffice, onLine }: {
-  offices: OfficeOption[]; officeId: string; lineId: string; onOffice: (id: string) => void; onLine: (id: string) => void;
+/** The office dropdown's "Work from home" choice (employee login only, after 5:30 pm; client, 1 Dec 2026). */
+export const WFH = "wfh";
+
+export default function LinePicker({ offices, officeId, lineId, onOffice, onLine, wfh = false }: {
+  offices: OfficeOption[]; officeId: string; lineId: string; onOffice: (id: string) => void; onLine: (id: string) => void; wfh?: boolean;
 }) {
   const office = offices.find((o) => o.id === officeId);
   const lines = office?.lines ?? [];
@@ -46,8 +49,15 @@ export default function LinePicker({ offices, officeId, lineId, onOffice, onLine
         <select value={officeId} onChange={(e) => { onOffice(e.target.value); onLine(""); }} style={{ ...glassField, appearance: "auto" }}>
           <option value="" disabled>Pick your office…</option>
           {offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {wfh && <option value={WFH}>Work from home</option>}
         </select>
       </label>
+
+      {officeId === WFH ? (
+        <p style={{ margin: 0, padding: "10px 12px", borderRadius: 10, fontSize: 13.5, color: G.sub, background: "rgba(255,255,255,0.45)", border: "1px solid rgba(255,255,255,0.6)" }}>
+          No calling number needed. After your password you go straight to Leads and call from your own phone, until midnight.
+        </p>
+      ) : (
 
       <div ref={box} style={{ position: "relative" }}>
         <span id="cn-label" style={glassLabel}>Select calling number</span>
@@ -92,6 +102,7 @@ export default function LinePicker({ offices, officeId, lineId, onOffice, onLine
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

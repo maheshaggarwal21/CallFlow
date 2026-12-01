@@ -5,6 +5,7 @@ import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import pool from "../db/pool";
 import { requireAuth } from "../middleware/auth";
+import { WFH_FROM, secsToIstMidnight, wfhOpen } from "../lib/wfh";
 import { lineOptions, startTest, ConnectError, currentConnection, endMine } from "../services/lineSession.service";
 import { maskPhone } from "../lib/lineTest";
 
@@ -54,14 +55,16 @@ router.post("/login", loginLimiter, async (req, res) => {
 });
 
 /** Signs the person in: the 8 h cookie, and the user the browser keeps. */
-function issueToken(res: Response, user: { id: string; name: string; email: string; role: string; color_index: number }, jwtSecret: string) {
-  const token = jwt.sign({ sub: user.id, role: user.role, name: user.name, color_index: user.color_index }, jwtSecret, { expiresIn: "8h" });
+function issueToken(res: Response, user: { id: string; name: string; email: string; role: string; color_index: number }, jwtSecret: string, wfh = false) {
+  // a home login (wfh) lasts only until midnight IST
+  const secs = wfh ? secsToIstMidnight() : 8 * 60 * 60;
+  const token = jwt.sign({ sub: user.id, role: user.role, name: user.name, color_index: user.color_index, ...(wfh ? { wfh: true } : {}) }, jwtSecret, { expiresIn: secs });
   const isProd = process.env.NODE_ENV === "production";
   res.cookie("token", token, {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
-    maxAge: 8 * 60 * 60 * 1000,
+    maxAge: secs * 1000,
     path: "/",
     ...(process.env.COOKIE_DOMAIN ? { domain: process.env.COOKIE_DOMAIN } : {}),
   });
@@ -86,22 +89,29 @@ router.post("/employee/lookup", lookupLimiter, async (req, res) => {
   const { rows: [e] } = await findByReg(p.data.reg_no);
   if (!e) return res.status(404).json({ error: notFound, message: notFound });
   const offices = await lineOptions(false, e.id);
-  return res.json({ name: e.name, phone_masked: maskPhone(e.phone), home_office_id: e.team_id, offices });
+  return res.json({ name: e.name, phone_masked: maskPhone(e.phone), home_office_id: e.team_id, offices, wfh_open: wfhOpen(), wfh_from: WFH_FROM });
 });
 
 router.post("/employee/login", employeeLoginLimiter, async (req, res) => {
-  const p = z.object({ reg_no: regNo, password: z.string().min(1).max(72), line_id: z.string().uuid() }).safeParse(req.body);
+  // Work from home (client, 1 Dec 2026) replaces the line: no test, straight to Leads
+  const p = z.object({ reg_no: regNo, password: z.string().min(1).max(72), line_id: z.string().uuid().optional(), wfh: z.literal(true).optional() })
+    .refine((b) => !!b.line_id !== !!b.wfh).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: "Fill in every step", message: "Fill in every step" });
+  if (p.data.wfh && !wfhOpen()) {
+    const m = `Work from home opens at ${WFH_FROM} (5:30 pm). Until then, pick your office and calling number.`;
+    return res.status(400).json({ error: m, message: m });
+  }
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) return res.status(500).json({ error: "Server misconfigured" });
   const { rows: [e] } = await findByReg(p.data.reg_no);
   if (!e || !(await bcrypt.compare(p.data.password, e.password_hash))) {
     return res.status(401).json({ error: "Wrong Reg No or password", message: "Wrong Reg No or password" });
   }
-  const user = issueToken(res, e, jwtSecret);
+  const user = issueToken(res, e, jwtSecret, !!p.data.wfh);
+  if (p.data.wfh) return res.json({ user, problem: null, wfh: true });
   // signed in either way; a line someone else holds is explained on the test page, where another can be picked
   let problem: { message: string; code?: unknown; holder?: unknown } | null = null;
-  try { await startTest(e.id, p.data.line_id); } catch (err) {
+  try { await startTest(e.id, p.data.line_id!); } catch (err) {
     if (!(err instanceof ConnectError)) throw err;
     problem = { message: err.message, ...err.extra };
   }
@@ -147,7 +157,8 @@ router.get("/me", requireAuth, async (req, res) => {
   // a User (rep) works only once connected to a line today; Admins and the Super Admin don't need one
   const me = result.rows[0];
   const connection = await currentConnection(me.id);
-  return res.json({ ...me, connection, needs_connection: me.role === "employee" && !connection });
+  const wfh = !!req.user?.wfh;
+  return res.json({ ...me, connection, wfh, needs_connection: me.role === "employee" && !connection && !wfh });
 });
 
 export default router;

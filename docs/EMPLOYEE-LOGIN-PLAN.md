@@ -147,3 +147,11 @@ The calling number stored on a call is read from `lines.calling_number` first, t
 - Connections end after **45 min idle**, with an "Are you there?" popup and a 1-min countdown. Calls on the rep's line count as activity.
 - The test call **doesn't count** towards calling time or leads.
 - **Pay is unchanged.** The connection time is recorded per day and shown, but whether "no connection = no pay that day" is the client's call. Ask before adding it.
+
+## Work from home (client, 1 Dec 2026)
+
+From 5:30 pm IST the office dropdown on the employee login also offers **Work from home** (`lookup` returns `wfh_open`).
+Picking it skips the calling number: password → Login → straight to Leads, to call leads from the rep's own phone.
+No line, no test, no idle logout (that only runs for a line connection). The token carries `wfh: true` and lasts
+until midnight IST (`apps/api/src/lib/wfh.ts`); the server refuses a home login before 5:30 pm. Calls made from
+a personal phone are not recorded by KoreCall, so they don't reach Recordings or Reports.

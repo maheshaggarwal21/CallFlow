@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { useCrmCodes } from "@/hooks/useCrmCodes";
 import { Btn, CRM_CSS, NoAccess, SectionTitle, inputStyle } from "@/components/crm/kit";
-import LeadTable, { ActiveLead, type SortState, type TableEdit } from "@/components/crm/LeadTable";
+import LeadTable, { ActiveLead, PresentOn, presentColor, type Present, type SortState, type TableEdit } from "@/components/crm/LeadTable";
 import LeadDrawer from "@/components/crm/LeadDrawer";
 import { Icon } from "@/components/crm/icons";
 import Pagination from "@/components/ui/Pagination";
@@ -82,6 +82,40 @@ function LeadsBoard() {
     try { if (activeKey) localStorage.setItem(activeKey, id); } catch { /* as above */ }
   };
   useEffect(() => { if (open) setActive(open); }, [open]);
+
+  // Who else is on this tab and on which lead (client, 1 Dec 2026): say where I am every 5 s while the page is
+  // in view, and at once when I move to another lead
+  const [people, setPeople] = useState<Present[]>([]);
+  useEffect(() => {
+    let live = true;
+    const beat = async () => {
+      if (document.hidden) return;
+      try { const r = await api.post<{ people: Present[] }>("/crm/presence", { lead_id: activeId }); if (live) setPeople(r.people); } catch { /* offline: next beat */ }
+    };
+    beat();
+    const t = setInterval(beat, 5_000);
+    document.addEventListener("visibilitychange", beat);
+    return () => { live = false; clearInterval(t); document.removeEventListener("visibilitychange", beat); };
+  }, [activeId]);
+  const others = people.filter((p) => !p.me);
+  const presentOn = new Map<string, Present[]>();
+  for (const p of others) if (p.lead) presentOn.set(p.lead.id, [...(presentOn.get(p.lead.id) ?? []), p]);
+  // a face clicked: go to the lead that person is on, like Google Sheets; not on this page → search for its code
+  const jumpTo = (p: Present) => {
+    if (!p.lead) return setToast(`${p.name} hasn't picked a lead yet.`);
+    const id = p.lead.id;
+    setActive(id);
+    const show = () => {
+      const row = document.querySelector<HTMLElement>(`tr[data-lead="${id}"]`);
+      row?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return !!row;
+    };
+    if (show()) return;
+    setQ(p.lead.lead_code);
+    setF({ ...EMPTY, q: p.lead.lead_code });
+    let tries = 0;
+    const t = setInterval(() => { if (show() || ++tries > 20) clearInterval(t); }, 250);
+  };
   const openedAt = useRef(Date.now());
   const knownTotal = useRef<number | null>(null);
   const [toast, setToast] = useState("");
@@ -184,8 +218,10 @@ function LeadsBoard() {
       try {
         await api.post(`/crm/leads/${l.id}/outcome`, { version: l.version, code, assigned_to: l.assigned_to ?? null, quick: true });
         setToast(`${l.name || "Lead"} saved as ${code} · ${codes.meta(code)?.label ?? ""}`);
+        return true;
       } catch (e) {
         setToast(`! ${(e as Error).message}`);
+        return false;
       } finally {
         refreshAll();
       }
@@ -211,10 +247,20 @@ function LeadsBoard() {
             <b style={{ fontSize: 17, color: c, fontVariantNumeric: "tabular-nums" }}>{v ?? "—"}</b>
           </span>
         ))}
+        {/* the others on this tab; click one to go to their lead */}
+        {others.length > 0 && <span style={{ marginLeft: "auto", display: "flex", alignItems: "center" }} aria-label="Also on Leads">
+          {others.map((p, i) => (
+            <button key={p.id} type="button" onClick={() => jumpTo(p)}
+              title={p.lead ? `${p.name} · on ${p.lead.lead_code}${p.lead.name ? ` (${p.lead.name})` : ""}. Click to go there` : `${p.name} · on Leads`}
+              aria-label={`Go to ${p.name}'s lead`}
+              style={{ width: 30, height: 30, borderRadius: "50%", marginLeft: i ? -6 : 0, border: "2px solid #4a3527", background: presentColor(p), color: "#fff",
+                fontWeight: 800, fontSize: 13, cursor: "pointer", padding: 0, display: "grid", placeItems: "center" }}>{p.name.trim().charAt(0).toUpperCase()}</button>
+          ))}
+        </span>}
         {/* due now + overdue + retries whose wait is over: the same count as "View follow-ups (N due)" */}
         <button type="button" className={due.length ? "crm-bell-on" : undefined} onClick={toDue}
           title={due.length ? `${due.length} follow-up${due.length === 1 ? "" : "s"} due now or overdue` : "No follow-ups due"} aria-label={`${due.length} follow-ups due`}
-          style={{ marginLeft: "auto", position: "relative", width: 38, height: 38, borderRadius: 10, border: "1px solid rgba(255,255,255,.25)", background: "rgba(255,255,255,.08)",
+          style={{ marginLeft: others.length ? 0 : "auto", position: "relative", width: 38, height: 38, borderRadius: 10, border: "1px solid rgba(255,255,255,.25)", background: "rgba(255,255,255,.08)",
             color: due.length ? R.gold : "rgba(255,255,255,.7)", display: "inline-grid", placeItems: "center", cursor: "pointer", padding: 0 }}>
           <Icon name="bell" size={20} />
           {due.length > 0 && <span className="crm-bell-n" style={{ position: "absolute", top: -6, right: -6, minWidth: 20, height: 20, padding: "0 5px", borderRadius: 10,
@@ -284,11 +330,13 @@ function LeadsBoard() {
       {error ? <p role="alert" style={{ color: R.bad }}>{(error as Error).message}</p>
         : !data ? <p style={{ color: R.mute }}>Loading leads…</p>
         : <>
+          <PresentOn.Provider value={presentOn}>
           <ActiveLead.Provider value={{ id: activeId, set: setActive }}>
           <Section anchor={dueRef} title="Follow-ups today" rows={followUps} onOpen={setOpen} now={now} meId={meId} edit={edit}
             empty="Nothing due now and nothing more scheduled for today" />
           <AllLeads f={f} size={size} onOpen={setOpen} now={now} meId={meId} newSince={openedAt.current} edit={edit} />
           </ActiveLead.Provider>
+          </PresentOn.Provider>
         </>}
 
       <LeadDrawer leadId={open} onClose={() => { setOpen(null); refreshAll(); }} onSaved={(m) => { setToast(m); refreshAll(); }} isOwner={isOwner} />

@@ -12,6 +12,8 @@ export type AuthUser = {
   color_index: number;
   /** Tabs ticked for this user, read fresh on every request (the Super Admin has all without rows). */
   permissions: string[];
+  /** Logged in to work from home (no line), until midnight IST (client, 1 Dec 2026). */
+  wfh?: boolean;
 };
 
 function getTokenFromRequest(req: Request): string | null {
@@ -63,6 +65,6 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (u) authCache.set(payload.sub, { at: Date.now(), u });
   }
   if (!u) return res.status(401).json({ error: "Unauthorized" });
-  req.user = { sub: payload.sub, role: u.role, name: u.name, color_index: u.color_index, permissions: u.permissions };
+  req.user = { sub: payload.sub, role: u.role, name: u.name, color_index: u.color_index, permissions: u.permissions, ...(payload.wfh ? { wfh: true } : {}) };
   return next();
 }

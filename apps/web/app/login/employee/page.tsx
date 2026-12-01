@@ -9,9 +9,10 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import type { OfficeOption } from "@callflow/shared-types";
 import { GlassShell, G, glassButton, glassError, glassField, glassLabel, glassValue } from "@/components/auth/Glass";
-import LinePicker from "@/components/auth/LinePicker";
+import LinePicker, { WFH } from "@/components/auth/LinePicker";
 
-type Lookup = { name: string; phone_masked: string; home_office_id: string | null; offices: OfficeOption[] };
+// wfh_open: "Work from home" is offered (after 5:30 pm IST, client 1 Dec 2026)
+type Lookup = { name: string; phone_masked: string; home_office_id: string | null; offices: OfficeOption[]; wfh_open?: boolean };
 
 export default function EmployeeLoginPage() {
   return <Suspense><EmployeeLogin /></Suspense>;
@@ -49,6 +50,11 @@ function EmployeeLogin() {
   const refreshLines = () => run(async () => { setWho(await api.post<Lookup>("/auth/employee/lookup", { reg_no: reg.trim() })); });
 
   const login = () => run(async () => {
+    // working from home: no line and no test, straight to Leads
+    if (officeId === WFH) {
+      await api.post("/auth/employee/login", { reg_no: reg.trim(), password, wfh: true });
+      return router.push("/dashboard/crm");
+    }
     const r = await api.post<{ problem: { message: string } | null }>("/auth/employee/login", { reg_no: reg.trim(), password, line_id: lineId });
     router.push(r.problem ? `/connect?problem=${encodeURIComponent(r.problem.message)}` : "/connect");
   });
@@ -57,7 +63,7 @@ function EmployeeLogin() {
     e.preventDefault();
     if (step === 1) { if (!/^\d+$/.test(reg.trim())) return setErr("Type your Reg No (numbers only)."); return getDetails(); }
     if (step === 2) return setStep(3);
-    if (step === 3) { if (!lineId) return setErr("Pick the calling number you'll call from."); setErr(""); return setStep(4); }
+    if (step === 3) { if (officeId !== WFH && !lineId) return setErr("Pick the calling number you'll call from."); setErr(""); return setStep(4); }
     if (!password) return setErr("Type your password.");
     return login();
   };
@@ -93,8 +99,8 @@ function EmployeeLogin() {
 
         {who && step >= 3 && (
           <div className="glass-step">
-            <LinePicker offices={who.offices} officeId={officeId} lineId={lineId} onOffice={setOfficeId} onLine={(id) => { setLineId(id); setErr(""); if (step > 3) setStep(3); }} />
-            <button type="button" onClick={refreshLines} style={{ marginTop: 6, background: "none", border: "none", color: G.sub, fontSize: 12.5, cursor: "pointer", padding: 0 }}>↻ Refresh numbers</button>
+            <LinePicker offices={who.offices} wfh={!!who.wfh_open} officeId={officeId} lineId={lineId} onOffice={setOfficeId} onLine={(id) => { setLineId(id); setErr(""); if (step > 3) setStep(3); }} />
+            {officeId !== WFH && <button type="button" onClick={refreshLines} style={{ marginTop: 6, background: "none", border: "none", color: G.sub, fontSize: 12.5, cursor: "pointer", padding: 0 }}>↻ Refresh numbers</button>}
           </div>
         )}
 

@@ -78,6 +78,27 @@ router.get("/config", async (_req, res) => {
   return res.json({ retry_rules: retry, codes, reps: reps.rows });
 });
 
+// Who is on the Leads tab and on which lead, like the faces in Google Sheets (client, 1 Dec 2026). Each open page says
+// where it is every few seconds; anyone silent for PRESENCE_TTL_MS has left. shortcut: one API process (pm2 fork), so
+// one map in memory; with several processes, move it to a table.
+const PRESENCE_TTL_MS = 20_000;
+const presence = new Map<string, { at: number; lead_id: string | null }>();
+router.post("/presence", leadsAccess, async (req, res) => {
+  const { lead_id } = parse(z.object({ lead_id: uuid.nullish() }), req.body);
+  const now = Date.now();
+  presence.set(user(req).sub, { at: now, lead_id: lead_id ?? null });
+  for (const [k, v] of presence) if (now - v.at > PRESENCE_TTL_MS) presence.delete(k);
+  const leadIds = [...new Set([...presence.values()].map((v) => v.lead_id).filter(Boolean))];
+  const [people, leads] = await Promise.all([
+    pool.query("SELECT id, name, color, color_index FROM employees WHERE id = ANY($1::uuid[]) AND status = 'active' ORDER BY name", [[...presence.keys()]]),
+    pool.query("SELECT id, lead_code, name FROM leads WHERE id = ANY($1::uuid[])", [leadIds]),
+  ]);
+  const lead = new Map(leads.rows.map((l) => [l.id, l]));
+  return res.json({
+    people: people.rows.map((p) => ({ ...p, me: p.id === user(req).sub, lead: lead.get(presence.get(p.id)?.lead_id ?? "") ?? null })),
+  });
+});
+
 router.get("/queue", leadsAccess, async (req, res) => {
   return res.json(await queue(user(req), parse(queueFilterSchema, req.query)));
 });

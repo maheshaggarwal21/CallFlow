@@ -13,6 +13,8 @@ export type AuthUser = {
   connection?: { line_number: string; calling_number: string | null; office: string | null; connected_at: string } | null;
   /** A User (rep) must test and connect a line before using the dashboard. */
   needs_connection?: boolean;
+  /** Logged in to work from home: no line, Leads only, until midnight IST (client, 1 Dec 2026). */
+  wfh?: boolean;
 };
 
 export type LoginResponse = {

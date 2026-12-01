@@ -2,6 +2,7 @@
 
 // Lead rows for the Leads page: the client's columns, one row per lead, click to open the form.
 // With `edit`, Assigned to / Status / Amount / Guitar / Last contacted / Next follow-up change right in the row (client, 8 Nov, 10 Nov).
+import { eClr } from "@/lib/colors";
 import { createContext, useContext, useState, type CSSProperties, type MouseEvent } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/api";
@@ -15,6 +16,11 @@ export type SortState = { sort: string; dir: "asc" | "desc" };
 
 /** The lead this person is working on (client, 20 Nov 2026): stays highlighted, like a selected row in Google Sheets,
  *  until they touch another lead. The Leads page provides it; each browser has its own. */
+/** Someone on the Leads tab and the lead they are on (client, 1 Dec 2026: faces like Google Sheets). */
+export type Present = { id: string; name: string; color: string | null; color_index: number; me: boolean; lead: { id: string; lead_code: string; name: string | null } | null };
+export const presentColor = (p: Present) => p.color || eClr(p.color_index).t;
+/** lead id → the other people on it */
+export const PresentOn = createContext<Map<string, Present[]>>(new Map());
 export const ActiveLead = createContext<{ id: string | null; set: (id: string) => void }>({ id: null, set: () => {} });
 
 const IST = "Asia/Kolkata";
@@ -54,7 +60,8 @@ export type TableEdit = {
   /** "Edit Leads": Amount and Guitar change in the row too (client, 16 Nov 2026); without it they are read-only */
   details: boolean;
   patch: (l: LeadRow, p: { assigned_to?: string | null; has_guitar?: boolean | null; next_followup_at?: string; amount?: number | null; last_contacted_at?: string; followed_up?: true }) => void;
-  status: (l: LeadRow, code: string) => void;
+  /** true once saved; false = not saved (the row goes back to its status) */
+  status: (l: LeadRow, code: string) => Promise<boolean>;
 };
 const NAME_CLAMP: CSSProperties = { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", wordBreak: "break-word" };
 const time = (d: string) => new Date(d).toLocaleTimeString("en-GB", { timeZone: IST, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -80,6 +87,14 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
 }) {
   const [watiErr, setWatiErr] = useState("");
   const active = useContext(ActiveLead);
+  const presentOn = useContext(PresentOn);
+  // A picked status shows at once and stays until the row comes back saved (version moves on) or the save fails;
+  // before, the cell snapped back to the old status until the refresh, which looked like the change didn't take
+  const [picked, setPicked] = useState<Record<string, { code: string; version: number }>>({});
+  const pickStatus = async (l: LeadRow, code: string) => {
+    setPicked((x) => ({ ...x, [l.id]: { code, version: l.version } }));
+    if (!(await edit!.status(l, code))) setPicked((x) => { const { [l.id]: _, ...rest } = x; return rest; });
+  };
   // same request as the lead form's template sender (SWR shares it); no WATI set up = no WATI button
   const { data: wati } = useSWR<WatiTemplates>("/crm/wati/templates", fetcher, { revalidateOnFocus: false });
   const watiOn = !!(wati?.configured && wati.inbox);
@@ -113,8 +128,11 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
             const hasF = ["retry", "callback"].includes(l.status);
             const f = l.next_followup_at && hasF ? l.next_followup_at : null;
             const repColor = edit?.reps.find((r) => r.id === l.assigned_to)?.color ?? undefined;
+            const here = presentOn.get(l.id) ?? [];
+            const pick = picked[l.id]?.version === l.version ? picked[l.id].code : null;
             return (
-              <tr key={l.id} className={`crm-row${alert && alert.tone === "gold" ? " crm-due" : ""}${active.id === l.id ? " crm-active" : ""}`} tabIndex={0} style={{ cursor: "pointer" }}
+              <tr key={l.id} data-lead={l.id} className={`crm-row${alert && alert.tone === "gold" ? " crm-due" : ""}${active.id === l.id ? " crm-active" : ""}`} tabIndex={0}
+                style={{ cursor: "pointer", ...(here.length ? { outline: `2px solid ${presentColor(here[0])}`, outlineOffset: -2 } : {}) }}
                 aria-selected={active.id === l.id}
                 // capture: also counts touches on the row's own controls (status, assigned, Done, WhatsApp…), which stop the click
                 onPointerDownCapture={() => active.set(l.id)} onFocusCapture={() => active.set(l.id)}
@@ -125,6 +143,8 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                   {/* Sheet names can be long strings with no spaces or decorative Unicode: wrap anywhere, 2 lines max */}
                   <b title={l.name} style={NAME_CLAMP}>{l.name || "Unnamed"}</b>
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 2 }}>
+                    {here.map((p) => <span key={p.id} title={`${p.name} is on this lead`} style={{ background: presentColor(p), color: "#fff", borderRadius: 4,
+                      padding: "0 5px", fontSize: 11, fontWeight: 700, lineHeight: "16px" }}>{p.name.split(" ")[0]}</span>)}
                     {newSince !== undefined && new Date(l.created_at).getTime() > newSince && <Tag tone="ok" title="Arrived while this page was open">new</Tag>}
                     {l.tags?.includes("re-enquired") && <Tag tone="gold">re-enquired</Tag>}
                     {l.locked_by_name && l.locked_by !== meId && <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>}
@@ -142,11 +162,12 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                 </td>
                 <td className={edit ? "crm-edit" : undefined} style={td()} onClick={edit && stop}>
                   {/* The letter only, in its colour; the full name on hover (client, 8 Nov) */}
-                  {l.status === "new" || !l.current_code
+                  {pick ? <span title={edit?.codes.find((c) => c.code === pick)?.label}><CodeChip code={pick} /></span>
+                    : l.status === "new" || !l.current_code
                     ? <Tag tone="neu">{l.status === "dropped" ? "Dropped" : "New"}</Tag>
                     : <span title={edit?.codes.find((c) => c.code === l.current_code)?.label}><CodeChip code={l.current_code} /></span>}
-                  {edit && <select aria-label={`Status for ${l.name}`} value={l.status === "new" ? "" : l.current_code ?? ""} style={OVERLAY}
-                    onChange={(e) => e.target.value && edit.status(l, e.target.value)}>
+                  {edit && <select aria-label={`Status for ${l.name}`} value={pick ?? (l.status === "new" ? "" : l.current_code ?? "")} style={OVERLAY}
+                    onChange={(e) => e.target.value && pickStatus(l, e.target.value)}>
                     <option value="">{l.status === "new" ? "New: choose a status" : "Choose a status"}</option>
                     {edit.codes.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}
                   </select>}
