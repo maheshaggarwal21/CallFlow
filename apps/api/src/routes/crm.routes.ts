@@ -152,6 +152,21 @@ const IST_FMT = new Intl.DateTimeFormat("en-GB", {
 const istCsv = (d: unknown) => (d ? IST_FMT.format(new Date(d as string)).replace(",", "") : "");
 const STATE_LABEL: Record<string, string> = { new: "New", dropped: "Dropped" };
 
+// Where one lead sits in All leads under these filters and sort (0-based), so a face click can open its page with
+// the leads around it (client, 2 Dec 2026); null = these filters hide it
+router.get("/leads/position", leadsAccess, async (req, res) => {
+  const f = parse(listSchema.extend({ id: z.string().uuid() }), req.query);
+  const values: unknown[] = [];
+  const where = leadFilters(f, values, user(req).sub);
+  values.push(f.id);
+  const { rows } = await pool.query(
+    `SELECT n FROM (SELECT l.id, row_number() OVER (ORDER BY ${SORTS[f.sort]} ${f.dir} NULLS LAST, l.created_at DESC, l.id) - 1 AS n
+       FROM leads l ${where.length ? `WHERE ${where.join(" AND ")}` : ""}) x WHERE x.id = $${values.length}`,
+    values
+  );
+  return res.json({ index: rows[0] ? Number(rows[0].n) : null });
+});
+
 router.get("/leads/export.csv", requirePermission("export_leads"), async (req, res) => {
   const f = parse(listSchema, req.query);
   const values: unknown[] = [];
