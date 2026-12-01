@@ -571,7 +571,8 @@ export async function ingestRows(input: unknown[], now = new Date()): Promise<In
 function fromSheet(row: z.infer<typeof ingestRowSchema>, codes: CodeSettings, reps: { id: string; name: string }[]) {
   // One letter = a code (unknown ones were just added to Settings); anything else ("NA", "1") is ignored
   const letter = (row.status ?? "").trim().toUpperCase();
-  const code = CODE_RE.test(letter) && codes[letter] ? letter : null;
+  // a code set to "Not used" (Z = "New" in the sheet) means a new lead, not a closed one (client, 1 Dec 2026)
+  const code = CODE_RE.test(letter) && codes[letter] && codes[letter].role !== "unused" ? letter : null;
   const role = code ? codes[code].role : null;
   // Sheet → CallFlow rep: full name, else first name ("SHIVANI" → Shivani Jha), else the only first
   // name starting with it ("Raman" → Ramandeep Kaur)
@@ -614,6 +615,8 @@ export async function applySheetStatuses(input: unknown[]): Promise<SheetStatusR
     if (!CODE_RE.test(letter)) { out.push({ index, result: "ignored" }); continue; }
     try {
       if (!codes[letter]) await addUnknownCode(codes, letter);
+      // "Not used" codes (Z = New) never close a lead from the sheet (client, 1 Dec 2026)
+      if (codes[letter].role === "unused") { out.push({ index, result: "ignored" }); continue; }
       const status = STATUS_OF_ROLE[codes[letter].role];
       // One statement: update + history row when the code differs; otherwise just report the lead
       const { rows: [l] } = await pool.query(
