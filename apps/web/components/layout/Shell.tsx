@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import IdleLogout from "@/components/layout/IdleLogout";
+import OfficeAlert from "@/components/layout/OfficeAlert";
 
 export default function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -20,6 +21,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <Topbar onMenu={() => setOpen(true)} />
         <main className="cf-main">{children}</main>
         <IdleLogout />
+        <OfficeAlert />
       </div>
     </>
   );
