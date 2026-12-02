@@ -29,6 +29,11 @@ router.get("/office-alert", async (req, res) => {
     const { rows } = await pool.query("SELECT line_number FROM line_sessions WHERE employee_id = $1 AND status = 'connected' LIMIT 1", [req.user!.sub]);
     mine = rows[0] ? [String(officeOfLine(rows[0].line_number)) as "1" | "2"] : [];
   }
+  // demo for one person (pay_settings 'office_alert_demo' = {employee_id, until}): Office 2 shows as silent for them only
+  const demo = (await pool.query("SELECT value FROM pay_settings WHERE key = 'office_alert_demo'")).rows[0]?.value;
+  if (demo?.employee_id === req.user!.sub && Date.now() < Date.parse(demo.until)) {
+    return res.json({ offices: ["1", "2"], down: [{ office: 2, since: new Date(Date.now() - 16 * 60_000).toISOString() }], demo: true });
+  }
   return res.json({
     offices: mine,
     down: mine.filter((o) => quiet[o] !== null).map((o) => ({ office: Number(o), since: new Date(quiet[o]!).toISOString() })),
