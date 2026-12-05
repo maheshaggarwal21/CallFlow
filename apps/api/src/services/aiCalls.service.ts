@@ -10,7 +10,7 @@
 import pool from "../db/pool";
 import { phone10 } from "../lib/crm/phone";
 import { DEFAULT_RETRY, nextState, type RetryRules } from "../lib/crm/rules";
-import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, toolResult, type AiOutcome } from "../lib/ai/rules";
+import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, realValue, toolResult, type AiOutcome } from "../lib/ai/rules";
 import { getCodes, getSetting } from "./crm.service";
 import { addContact, cancelRetries, getBalance, omnidimMock } from "./omnidim.service";
 import { sendTemplate } from "./wati.service";
@@ -258,7 +258,7 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
       : "OmniDim handled this call: interested, but the payment link was NOT delivered. Send it by hand.");
   } else if (outcome === "follow_up") {
     const when = String(ev.follow_up_time ?? "").trim();
-    await setCode(leadId, c.codes.follow_up, morning, `OmniDim: asked to be called later${when && !/^na$/i.test(when) ? ` ("${when.slice(0, 120)}")` : ""}. For any rep.`);
+    await setCode(leadId, c.codes.follow_up, morning, `OmniDim: asked to be called later${realValue(when) ? ` ("${when.slice(0, 120)}")` : ""}. For any rep.`);
   } else if (outcome === "unreachable") {
     await setCode(leadId, c.codes.unreachable, morning, `OmniDim: no answer after ${attempt} ${attempt === 1 ? "try" : "tries"}. Back with the reps.`);
   } else {

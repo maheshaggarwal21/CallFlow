@@ -54,7 +54,8 @@ type Payload = {
   retry?: { will_retry?: boolean | "pending"; status?: string } | null;
   call_report?: { extracted_variables?: Record<string, unknown> | null } | null;
 };
-const realValue = (v: unknown) => {
+/** an extracted answer that says something (not "NA" / "Not provided"…) */
+export const realValue = (v: unknown) => {
   const s = String(v ?? "").trim().toLowerCase();
   return !!s && !/^(na|n\/a|none|null|nil|unclear|not provided|not mentioned|not specified|no|-)\.?$/.test(s) && !s.startsWith("not provided");
 };
