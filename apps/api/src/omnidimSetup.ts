@@ -18,7 +18,7 @@ const PHONE_ID = Number(process.env.OMNIDIM_PHONE_NUMBER_ID || 8777);
 const AGENT_NAME = "Max Music School Guitar Trial Sales Assistant";
 const SITE = (process.env.PUBLIC_API || "https://callflow.maxmusicschool.co.in").replace(/\/$/, "");
 const apply = process.argv.includes("--apply");
-const mask = (s: string) => s.replace(process.env.OMNIDIM_TOOL_SECRET || "\u0000", "<tool secret>").replace(process.env.OMNIDIM_WEBHOOK_SECRET || "\u0000", "<webhook secret>");
+const mask = (s: string) => s.split(process.env.OMNIDIM_TOOL_SECRET || "\u0000").join("<tool secret>").split(process.env.OMNIDIM_WEBHOOK_SECRET || "\u0000").join("<webhook secret>");
 
 async function req(method: string, path: string, body?: unknown, readOnly = false): Promise<any> {
   // never anything that changes the agent itself (client rule): only these paths are allowed to write
@@ -32,7 +32,7 @@ async function req(method: string, path: string, body?: unknown, readOnly = fals
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000), redirect: "error",
   });
   const text = await res.text();
-  console.log(`  ${res.status} ${text.slice(0, 300)}`);
+  console.log(`  ${res.status} ${mask(text).slice(0, 300)}`); // replies can echo the webhook URL with its token
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
   return JSON.parse(text);
 }
@@ -78,13 +78,8 @@ async function main() {
   else await req("POST", `/agents/${AGENT}/post-call-actions`, {
     type: "webhook",
     url: hookUrl,
-    // the agent had no other post-call action by 5 Dec 2026, so the webhook asks for the keys lib/ai/rules.ts reads
-    extracted_variables: [
-      { key: "lead_interest", prompt: "One short English sentence on the customer's interest in the ₹299 guitar trial. Start with \"Interested\" if they agreed to join or asked for the payment link; \"Not interested\" if they refused; \"Wants a call later\" if they asked to be called back or need time to think or ask family. Add the reason they gave." },
-      { key: "follow_up_time", prompt: "If the customer asked to be called back, the day and time they said (e.g. \"tomorrow 6 pm\"). Otherwise NA." },
-      { key: "confirmed_whatsapp_number", prompt: "The 10-digit WhatsApp number the customer gave or confirmed, only if it differs from the number called. Otherwise NA." },
-      { key: "callback_phone_number", prompt: "Another phone number the customer asked to be called on, 10 digits. Otherwise NA." },
-    ],
+    // no extracted_variables: the agent's email action (info@) already defines lead_interest, follow_up_time,
+    // callback_phone_number…; a second wording of the same key is refused (400), and the webhook receives them anyway
     include: ["summary", "extracted_variables", "sentiment", "fullConversation"],
     trigger_call_statuses: ["completed", "voicemail_detected", "no-answer", "busy", "failed", "canceled"],
   });
