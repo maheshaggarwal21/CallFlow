@@ -75,7 +75,7 @@ const CALL_COLS =
   "c.call_direction, c.caller_phone, c.student_name, c.called_at, c.duration_secs, " +
   "c.employee_id, c.is_misc, c.misc_reason, c.resolution_status, c.created_at, c.updated_at, " +
   "COALESCE(c.calling_number, i.phone_number, li.phone_number) AS intercom_phone_number, " +
-  "'KoreCall' AS source_label, " +
+  "CASE c.source WHEN 'omnidim' THEN 'OmniDim AI' ELSE 'KoreCall' END AS source_label, " +
   "e.color_index AS color_index, e.color AS employee_color, e.name AS employee_name";
 
 // The recording's file name no longer carries the intercom (since 22 May), so a call without one takes the intercom

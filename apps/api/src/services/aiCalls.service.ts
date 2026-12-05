@@ -15,6 +15,7 @@ import { getCodes, getSetting } from "./crm.service";
 import { addContact, cancelRetries, getBalance, omnidimMock } from "./omnidim.service";
 import { sendTemplate } from "./wati.service";
 import { sendMail } from "./mail.service";
+import { uploadAudioObject } from "./storage.service";
 
 export const aiConfig = () => ({
   enabled: process.env.AI_AFTER5PM_ENABLED === "true",
@@ -199,6 +200,47 @@ async function release(leadId: string, text: string) {
   await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL, version = version + 1, updated_at = NOW() WHERE id = $1 AND locked_by = $2", [leadId, me.id]);
 }
 
+/**
+ * Every call of our agent becomes a row in calls under the OmniDim user (client, 5 Dec 2026), so it shows in Recordings
+ * and in OmniDim's report like a rep's call. Once per call_id (source_file_key). The recording is copied into R2 after.
+ */
+export async function saveAiCall(p: any, leadId: string | null, waitForAudio = false): Promise<string | null> {
+  const callId = Number(p.call_id);
+  const at = new Date(`${String(p.start_time || p.call_date || "").replace(" ", "T")}Z`); // OmniDim sends UTC without a zone
+  const secs = Math.max(0, Math.round(Number(p.call_duration) || 0));
+  const me = await omniUser();
+  const { rows: [row] } = await pool.query(
+    `INSERT INTO calls (source, source_file_key, call_direction, caller_phone, called_at, duration_secs, employee_id, lead_id, is_misc, misc_reason)
+     VALUES ('omnidim', $1, 'outbound', $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (source_file_key) DO NOTHING RETURNING id`,
+    [`omnidim/${callId}`, phone10(String(p.to_number ?? "")) || null, Number.isNaN(+at) ? new Date() : at, secs, me.id, leadId,
+      secs < 10, secs < 10 ? "Short duration — possible disconnect" : null]);
+  if (!row) return null;
+  const url = typeof p.recording_url === "string" ? p.recording_url : typeof p.call_report?.recording_url === "string" ? p.call_report.recording_url : null;
+  if (url && secs > 0) {
+    const audio = saveRecording(row.id, callId, url, Number.isNaN(+at) ? new Date() : at);
+    if (waitForAudio) await audio; else void audio;
+  }
+  return row.id;
+}
+
+// shortcut: the retries wait in memory (now, +1 min, +5 min); an API restart in between leaves that call without audio,
+// re-run saveRecording for it if that ever matters
+async function saveRecording(callRowId: string, callId: number, url: string, at: Date) {
+  for (const wait of [0, 60_000, 300_000]) {
+    await sleep(wait);
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      const type = r.headers.get("content-type") ?? "";
+      if (!r.ok || !type.startsWith("audio/")) continue; // not ready yet
+      const key = `omnidim/${at.toISOString().slice(0, 10)}/${callId}.${/wav/.test(type) ? "wav" : "mp3"}`;
+      if (!(await uploadAudioObject(key, Buffer.from(await r.arrayBuffer()), type))) continue;
+      await pool.query("UPDATE calls SET audio_storage_key = $1, updated_at = NOW() WHERE id = $2", [key, callRowId]);
+      return;
+    } catch { /* try again */ }
+  }
+  console.error(`[ai] recording of OmniDim call ${callId} not saved`);
+}
+
 const LABEL: Record<string, string> = { "no-answer": "no answer", busy: "busy", failed: "failed", canceled: "cancelled", voicemail_detected: "voicemail", completed: "answered" };
 
 /** Returns what was done, for logs and tests. Safe to call twice with the same call: the second is ignored. */
@@ -217,6 +259,7 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
     [callId, leadId, String(p.call_status ?? ""), JSON.stringify(p)]);
   if (!rowCount) return "duplicate";
   if (p.bot_id && String(p.bot_id) !== c.agent) return "other_agent";
+  await saveAiCall(p, leadId).catch((e) => console.error(`[ai] call ${callId} not saved to calls: ${(e as Error).message}`));
   if (!leadId) return "no_lead";
 
   const outcome = classifyAiOutcome(p);
