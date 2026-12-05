@@ -23,7 +23,7 @@ import { paymentsFor, PaymentsError, type Payment } from "./payments.service";
  * and for anything not saved, the server's .env decides. Read again at most every 30 s (loadAiSettings).
  */
 export type AiSaved = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[];
-  template: string; params: string[]; whatsapp: boolean; catch_up: boolean };
+  template: string; params: string[]; whatsapp: boolean; catch_up: boolean; catch_up_from: string };
 let saved: Partial<AiSaved> = {};
 let savedAt = 0;
 export async function loadAiSettings(force = false) {
@@ -43,8 +43,9 @@ export const aiConfig = () => ({
   morning: saved.morning ?? (process.env.AI_MORNING_CALLBACK_TIME || "09:30"),
   /** WhatsApp on: the ₹299 link goes out through WATI; off: nothing is sent and the lead says to send it by hand */
   whatsapp: saved.whatsapp ?? true,
-  /** when calling opens, the new leads since midnight IST get their call too */
+  /** when calling opens, the unassigned new leads since yesterday `catchUpFrom` (IST) get their call too */
   catchUp: saved.catch_up ?? process.env.AI_CATCH_UP_NIGHT === "true",
+  catchUpFrom: saved.catch_up_from ?? "17:00",
   did: process.env.OMNIDIM_DID || "+919429491612",
   agent: process.env.OMNIDIM_AGENT_ID || "286468",
   template: saved.template ?? (process.env.WATI_TEMPLATE_BOOKING || "12_days_299_booking_details"),
@@ -109,10 +110,11 @@ export async function maybeQueueAiCall(leadId: string, now = new Date(), backoff
   // One statement, so a rep opening it at the same moment wins cleanly.
   const me = await omniUser();
   const { rowCount } = await pool.query(
-    `UPDATE leads SET ai_status = 'queued', ai_queued_at = NOW(), locked_by = $2, locked_until = NOW() + INTERVAL '3 hours'
+    `UPDATE leads SET ai_status = 'queued', ai_queued_at = NOW(), locked_by = $2, locked_until = GREATEST($3::timestamptz, NOW() + INTERVAL '30 minutes')
      WHERE id = $1 AND ai_status IS NULL AND assigned_to IS NULL AND (locked_by IS NULL OR locked_until < NOW())
        AND NOT EXISTS (SELECT 1 FROM lead_interactions i WHERE i.lead_id = $1 AND i.kind = 'call_outcome')`,
-    [leadId, me.id]);
+    // held until the evening close hands leftovers back, however long OmniDim's queue is (client, 6 Dec 2026)
+    [leadId, me.id, new Date(`${new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10)}T${shiftTime(c.end, 30)}:00+05:30`)]);
   if (!rowCount) return skip("rep_handling");
 
   const contact = {
@@ -491,17 +493,20 @@ export function summaryText(s: Awaited<ReturnType<typeof summary>>, site = proce
 }
 
 /**
- * When calling opens (AI_CATCH_UP_NIGHT=true; client's day test, 6 Dec 2026): the new leads that came in since midnight
- * IST while it was closed get their AI call now. The usual checks run again, so a lead a rep took meanwhile is left alone.
+ * When calling opens (client's day test, 6 Dec 2026): the unassigned new leads since yesterday `catchUpFrom` IST that the
+ * AI never called (it was closed, off, or on test numbers) get their call now, oldest first. The usual checks run
+ * again, so a lead a rep took meanwhile is left alone.
  */
 export async function catchUpNight(now = new Date()) {
   const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   const { rows } = await pool.query(
-    `UPDATE leads SET ai_status = NULL, ai_skip_reason = NULL
-     WHERE ai_status = 'skipped' AND ai_skip_reason IN ('outside_window', 'not_allowlisted')
-       AND created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Kolkata') RETURNING id`, [day]);
+    `SELECT id FROM leads
+     WHERE (ai_status IS NULL OR (ai_status = 'skipped' AND ai_skip_reason IN ('outside_window', 'not_allowlisted')))
+       AND assigned_to IS NULL AND created_at >= (($1::date - 1) + $2::time) AT TIME ZONE 'Asia/Kolkata'
+     ORDER BY created_at`, [day, aiConfig().catchUpFrom]);
   const results: Record<string, number> = {};
   for (const r of rows) {
+    await pool.query("UPDATE leads SET ai_status = NULL, ai_skip_reason = NULL WHERE id = $1 AND ai_status = 'skipped'", [r.id]);
     const q = await maybeQueueAiCall(r.id, now).catch((e) => { console.error(`[ai] catch-up ${r.id}: ${(e as Error).message}`); return "error"; });
     results[q] = (results[q] ?? 0) + 1;
   }

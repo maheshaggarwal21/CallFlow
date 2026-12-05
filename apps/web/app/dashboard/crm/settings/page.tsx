@@ -38,11 +38,11 @@ export default function CrmSettingsPage() {
 }
 
 type AiSettings = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[]; template: string;
-  whatsapp: boolean; catch_up: boolean; agent: string; calling_number: string; campaign: string | null; omnidim: string; wati: string;
+  whatsapp: boolean; catch_up: boolean; catch_up_from: string; agent: string; calling_number: string; campaign: string | null; omnidim: string; wati: string;
   secrets: { tool: boolean; webhook: boolean } };
 type AiSummary = { seen: number; pushed: number; called: number; calls: number; minutes: number; cost_usd: number; interested: number; follow_up: number;
   not_interested: number; unreachable: number; unclear: number; skipped: { reason: string; n: number }[]; whatsapp: { trigger: string; status: string; n: number }[] };
-type Editable = Pick<AiSettings, "enabled" | "start" | "end" | "morning" | "test_only" | "template" | "whatsapp" | "catch_up"> & { numbers: string };
+type Editable = Pick<AiSettings, "enabled" | "start" | "end" | "morning" | "test_only" | "template" | "whatsapp" | "catch_up" | "catch_up_from"> & { numbers: string };
 
 /** On / off switch. */
 function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -99,8 +99,11 @@ function AiPanel() {
           <span key="t">{v.enabled ? "On: the AI calls new leads" : "Off: no lead is sent to OmniDim"}</span>))}
         {row("Calling hours (IST)", line(time(v.start, (x) => set({ start: x }), "Calling starts"), <span key="to">to</span>, time(v.end, (x) => set({ end: x }), "Calling ends")),
           "OmniDim's own campaign hours follow these")}
-        {row("Call the night's leads when calling opens", line(<Switch key="s" on={v.catch_up} onChange={(x) => set({ catch_up: x })} label="Call the night's leads" disabled={!owner} />,
-          <span key="t">{v.catch_up ? `On: new leads since midnight are called at ${v.start}` : "Off: leads outside the hours stay with the reps"}</span>))}
+        {row("Call the waiting leads when calling opens", line(<Switch key="s" on={v.catch_up} onChange={(x) => set({ catch_up: x })} label="Call the waiting leads" disabled={!owner} />,
+          v.catch_up ? <span key="t" style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>On: at {v.start}, the unassigned new leads since yesterday
+            {time(v.catch_up_from, (x) => set({ catch_up_from: x }), "Waiting leads since yesterday at")} are called</span>
+            : <span key="t">Off: leads outside the hours stay with the reps</span>),
+          "Only leads with no rep assigned and no status saved")}
         {row("Call later / no answer go to reps at", line(time(v.morning, (x) => set({ morning: x }), "Back to the reps at"), <span key="t">next morning (Sunday skipped)</span>))}
         {row("Test numbers only", <div style={{ display: "grid", gap: 6 }}>
           {line(<Switch key="s" on={v.test_only} onChange={(x) => set({ test_only: x })} label="Test numbers only" disabled={!owner} />,

@@ -62,7 +62,7 @@ router.get("/settings", requireAuth, requirePermission("crm_settings"), async (_
   const c = aiConfig();
   return res.json({
     enabled: c.enabled, start: c.start, end: c.end, morning: c.morning, test_only: c.testOnly, test_numbers: c.allow,
-    template: c.template, whatsapp: c.whatsapp, catch_up: c.catchUp, agent: c.agent, calling_number: c.did, campaign: process.env.OMNIDIM_CAMPAIGN_ID || null,
+    template: c.template, whatsapp: c.whatsapp, catch_up: c.catchUp, catch_up_from: c.catchUpFrom, agent: c.agent, calling_number: c.did, campaign: process.env.OMNIDIM_CAMPAIGN_ID || null,
     omnidim: omnidimMock() ? "test mode (no key)" : "connected",
     wati: !watiConfigured() ? "not set up" : watiDryRun() ? "test mode (nothing sent)" : "connected",
     secrets: { tool: (process.env.OMNIDIM_TOOL_SECRET ?? "").length >= 32, webhook: (process.env.OMNIDIM_WEBHOOK_SECRET ?? "").length >= 32 },
@@ -72,7 +72,7 @@ router.get("/settings", requireAuth, requirePermission("crm_settings"), async (_
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time");
 const settingsSchema = z.object({
   enabled: z.boolean(), start: hhmm, end: hhmm, morning: hhmm, test_only: z.boolean(),
-  test_numbers: z.array(z.string().max(20)).max(20), template: z.string().trim().min(1).max(120), whatsapp: z.boolean(), catch_up: z.boolean(),
+  test_numbers: z.array(z.string().max(20)).max(20), template: z.string().trim().min(1).max(120), whatsapp: z.boolean(), catch_up: z.boolean(), catch_up_from: hhmm,
 });
 
 /** Codes tab: the Super Admin changes the AI settings (client, 6 Dec 2026). OmniDim's campaign hours follow the window. */
