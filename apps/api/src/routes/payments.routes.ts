@@ -30,21 +30,21 @@ router.get("/", async (req, res) => {
   if (from && to && from > to) return bad(res, 400, "Pick a start date on or before the end date");
 
   const me = req.user!;
-  const { rows: people } = await pool.query<{ id: string; name: string }>(
+  const { rows: people } = await pool.query<{ id: string; name: string; role: string }>(
     me.role === "employee"
-      ? "SELECT id, name FROM employees WHERE id = $1"
-      : "SELECT id, name FROM employees WHERE status = 'active' ORDER BY name",
+      ? "SELECT id, name, role FROM employees WHERE id = $1"
+      : "SELECT id, name, role FROM employees WHERE status = 'active' ORDER BY name",
     me.role === "employee" ? [me.sub] : []);
 
   const connected = paymentsConfigured();
-  const byId = new Map<string, Payment & { rep: string }>();
+  const byId = new Map<string, Payment & { rep: string; superAdmin: boolean }>();
   const missing: { name: string; error: string }[] = [];
   if (connected) {
     // a few people at a time, so a large team doesn't flood the school's server
     for (let i = 0; i < people.length; i += 4) {
       await Promise.all(people.slice(i, i + 4).map(async (e) => {
         try {
-          for (const p of await paymentsFor(e.id, from, to)) byId.set(p.id, { ...p, rep: p.representativeName || e.name });
+          for (const p of await paymentsFor(e.id, from, to)) byId.set(p.id, { ...p, rep: p.representativeName || e.name, superAdmin: e.role === "owner" });
         } catch (err) {
           if (!(err instanceof PaymentsError)) throw err;
           missing.push({ name: e.name, error: err.message });
@@ -62,12 +62,16 @@ router.get("/", async (req, res) => {
   const statusOf = new Map(st.rows.map((r) => [r.payment_id, r.code]));
   const payments = [...byId.values()]
     .sort(byPaidThenEntered)
-    .map((p) => ({
-      id: p.id, name: p.name, linked_to: p.linkedTo, email: p.email, phone: p.phone, amount: p.amountPaise / 100,
-      paid_date: p.paidDate, mode: p.paymentMode, rep: p.rep, fee_type: p.feeType, receipt_url: p.receiptUrl, created_at: p.createdAt,
-      status: statusOf.get(p.id) ?? "1",
-      omnidim: p.rep?.toLowerCase() === "omnidim" || ai.has(phone10(p.phone) ?? ""),
-    }));
+    .map((p) => {
+      const omnidim = p.rep?.toLowerCase() === "omnidim" || ai.has(phone10(p.phone) ?? "");
+      return {
+        id: p.id, name: p.name, linked_to: p.linkedTo, email: p.email, phone: p.phone, amount: p.amountPaise / 100,
+        // the school site files a payment with no rep under the Super Admin: OmniDim's customer is OmniDim's (client, 6 Dec 2026)
+        paid_date: p.paidDate, mode: p.paymentMode, rep: omnidim && p.superAdmin ? "OmniDim" : p.rep, fee_type: p.feeType, receipt_url: p.receiptUrl, created_at: p.createdAt,
+        status: statusOf.get(p.id) ?? "1",
+        omnidim,
+      };
+    });
   return res.json({ from, to, connected, codes, payments, missing: missing.sort((a, b) => a.name.localeCompare(b.name)) });
 });
 

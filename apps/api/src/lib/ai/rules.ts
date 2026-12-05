@@ -81,7 +81,8 @@ export function classifyAiOutcome(p: Payload): AiOutcome {
 export const BOOKING_TOOL = "send_trial_booking_whatsapp";
 /** What the WhatsApp tool did on this call, from call_report.tool_calls: "sent", "failed" or "not called". */
 export function toolResult(p: { call_report?: { tool_calls?: { name?: string; status?: string; output?: any }[] } | null }): "sent" | "failed" | "not called" {
-  const calls = (p.call_report?.tool_calls ?? []).filter((c) => c.name === BOOKING_TOOL);
+  // OmniDim reports it as "call_send_trial_booking_whatsapp" (seen 5 Dec 2026)
+  const calls = (p.call_report?.tool_calls ?? []).filter((c) => c.name === BOOKING_TOOL || c.name === `call_${BOOKING_TOOL}`);
   if (!calls.length) return "not called";
   return calls.some((c) => c.status === "success" && (c.output?.response?.status ?? c.output?.status) === "sent") ? "sent" : "failed";
 }

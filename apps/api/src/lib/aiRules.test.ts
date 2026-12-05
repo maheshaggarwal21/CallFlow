@@ -65,4 +65,5 @@ test("what the WhatsApp tool did", () => {
   assert.equal(toolResult(tc("success", { http_status: 200, response: { status: "failed", reason: "wati_timeout" } })), "failed");
   assert.equal(toolResult(tc("no_result", null)), "failed");
   assert.equal(toolResult({ call_report: { tool_calls: [] } }), "not called");
+  assert.equal(toolResult({ call_report: { tool_calls: [{ name: "call_send_trial_booking_whatsapp", status: "success", output: { response: { status: "sent" } } }] } }), "sent");
 });

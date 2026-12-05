@@ -58,7 +58,7 @@ async function main() {
     name: "send_trial_booking_whatsapp",
     url: `${SITE}/api/v1/ai/tools/send-trial-whatsapp`,
     method: "POST",
-    description: "Sends the ₹299 guitar trial payment link to the customer on WhatsApp. Call this tool as soon as the customer agrees to join or register for the trial, or asks for the payment link, and after confirming their WhatsApp number. Always call it BEFORE telling the customer that the payment link has been shared. If the response status is \"sent\", tell the customer the link has been sent on WhatsApp. If the status is \"failed\", tell the customer the team will send the link on WhatsApp in a few minutes. Call it at most once per call.",
+    description: "Sends the ₹299 guitar trial payment link to the customer on WhatsApp. Call this tool as soon as the customer agrees to join or register for the trial, or asks for the payment link, and after confirming their WhatsApp number. Always call it BEFORE telling the customer that the payment link has been shared. If the response status is \"sent\", tell the customer the link has been sent on WhatsApp. If the status is \"failed\", tell the customer the team will send the link on WhatsApp in a few minutes. Call it once per call; call it again only if the customer asks for the link to be sent again.",
     headers: [{ key: "x-tool-secret", value: process.env.OMNIDIM_TOOL_SECRET }],
     body_params: [
       { key: "whatsapp_number", type: "string", required: false, isLLMGenerated: true,

@@ -26,6 +26,7 @@ import { DEV_UPLOADS_DIR } from "./services/storage.service";
 import { startReportScheduler } from "./services/report.service";
 import { startUploadWatch } from "./services/uploadWatch.service";
 import { startDayCloser } from "./services/pay.service";
+import { startPaidLeads } from "./services/paidLeads.service";
 import payRoutes from "./routes/pay.routes";
 
 dotenv.config();
@@ -132,4 +133,6 @@ app.listen(port, () => {
   if (process.env.NODE_ENV === "production") startUploadWatch();
   if (process.env.NODE_ENV === "production") startSessionTidy();
   if (process.env.NODE_ENV === "production" && CRM_ENABLED) startAiJobs();
+  // a school-site payment marks its lead Joined (client, 6 Dec 2026)
+  if (process.env.NODE_ENV === "production" && CRM_ENABLED) startPaidLeads();
 });

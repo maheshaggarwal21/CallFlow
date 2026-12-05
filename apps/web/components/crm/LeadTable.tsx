@@ -22,7 +22,6 @@ export type Present = { id: string; name: string; color: string | null; color_in
   ai?: boolean; holding?: number };
 export const presentColor = (p: Present) => p.color || eClr(p.color_index).t;
 /** lead id → the other people on it */
-const AI_LABEL: Record<string, string> = { interested: "interested, link sent", follow_up: "call later", not_interested: "not interested", unreachable: "no answer", unclear: "unclear / not reached" };
 export const PresentOn = createContext<Map<string, Present[]>>(new Map());
 export const ActiveLead = createContext<{ id: string | null; set: (id: string) => void }>({ id: null, set: () => {} });
 
@@ -153,7 +152,6 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                     {l.locked_by_name && l.locked_by !== meId && (aiHolding(l)
                       ? <Tag tone="gold" title="OmniDim (the AI) is handling this lead after 5 pm; it comes back to the reps when it is done">🤖 OmniDim handling</Tag>
                       : <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>)}
-                    {l.ai_status && !["queued", "skipped"].includes(l.ai_status) && <Tag title={`OmniDim AI call: ${AI_LABEL[l.ai_status] ?? l.ai_status}. Details in the lead's history.`}>🤖 AI</Tag>}
                   </div>
                 </td>
                 {/* the "times in the database" badge is on the lead form only (client, 17 Nov 2026) */}

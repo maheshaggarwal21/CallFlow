@@ -54,8 +54,8 @@ export async function alert(kind: string, subject: string, text: string) {
   await sendMail({ to, subject: `CallFlow AI: ${subject}`, text }).catch((e) => console.error(`[ai] alert mail failed: ${(e as Error).message}`));
 }
 
-const note = (leadId: string, kind: "system" | "ai_call" | "whatsapp", text: string, meta: object, by: string) =>
-  pool.query("INSERT INTO lead_interactions (lead_id, employee_id, kind, note, meta) VALUES ($1, $2, $3, $4, $5)", [leadId, by, kind, text, JSON.stringify(meta)]);
+const note = (leadId: string, kind: "system" | "ai_call" | "whatsapp", text: string, meta: object, by: string, callId: string | null = null) =>
+  pool.query("INSERT INTO lead_interactions (lead_id, employee_id, kind, note, meta, call_id) VALUES ($1, $2, $3, $4, $5, $6)", [leadId, by, kind, text, JSON.stringify(meta), callId]);
 
 // ── 1. A new lead arrives ──────────────────────────────────────────────────
 
@@ -133,9 +133,12 @@ export async function sendBooking(p10: string, name: string, leadId: string | nu
   if (!isMobile(p10)) return { status: "failed", reason: "invalid_number" };
   if (!allowed(p10)) return { status: "failed", reason: "not_allowlisted" };
   const { rows: [done] } = await pool.query(
-    "SELECT 1 FROM wa_sends WHERE phone10 = $1 AND template = $2 AND status IN ('sent','mock') AND created_at > NOW() - INTERVAL '24 hours'",
+    `SELECT count(*)::int AS n, max(created_at) AS last FROM wa_sends
+     WHERE phone10 = $1 AND template = $2 AND status IN ('sent','mock') AND created_at > NOW() - INTERVAL '24 hours'`,
     [p10, c.template]);
-  if (done) return { status: "sent" };
+  // the agent sends it again when the customer asks (client, 6 Dec 2026); a second call within a minute is the agent
+  // firing twice, 3 a day is the cap, and the after-call fallback only sends when nothing was sent
+  if (done.n && (trigger === "ai_webhook_fallback" || done.n >= 3 || Date.now() - new Date(done.last).getTime() < 60_000)) return { status: "sent" };
 
   const started = Date.now();
   let status: "sent" | "mock" | "failed" = "failed", reason = "";
@@ -177,9 +180,9 @@ const STATUS_OF: Record<AiOutcome, string | null> = {
   follow_up: "follow_up", not_interested: "not_interested", unclear: "unclear",
 };
 
-/** A status code saved as OmniDim, like a rep's save from the table; the lock is released. */
-async function setCode(leadId: string, code: string, followUp: Date | null, text: string) {
-  const [codes, rules, me] = await Promise.all([getCodes(), getSetting<RetryRules>("retry_rules", DEFAULT_RETRY), omniUser()]);
+/** A status code saved as OmniDim (or `byId`), like a rep's save from the table; the lock is released. */
+export async function setCode(leadId: string, code: string, followUp: Date | null, text: string, byId?: string) {
+  const [codes, rules, me] = await Promise.all([getCodes(), getSetting<RetryRules>("retry_rules", DEFAULT_RETRY), byId ? { id: byId } : omniUser()]);
   if (!codes[code] || codes[code].role === "unused") { await release(leadId, `${text} (code ${code} is not in use, so no status was set)`); return; }
   const { rows: [l] } = await pool.query("SELECT attempts FROM leads WHERE id = $1", [leadId]);
   const s = nextState(l.attempts, { version: 1, code, quick: true, callback_at: followUp?.toISOString() ?? null }, rules, new Date(), codes);
@@ -267,6 +270,8 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
   if (!rowCount) return "duplicate";
   if (p.bot_id && String(p.bot_id) !== c.agent) return "other_agent";
   await saveAiCall(p, leadId).catch((e) => console.error(`[ai] call ${callId} not saved to calls: ${(e as Error).message}`));
+  // the history card plays this saved copy (R2, seekable), not OmniDim's link
+  const callRow: string | null = (await pool.query("SELECT id FROM calls WHERE source_file_key = $1", [`omnidim/${callId}`])).rows[0]?.id ?? null;
   if (!leadId) return "no_lead";
 
   const outcome = classifyAiOutcome(p);
@@ -285,7 +290,7 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
     `OmniDim call ${attempt > 1 ? `(try ${attempt}) ` : ""}· ${LABEL[p.call_status] ?? p.call_status} · ${Math.floor(secs / 60)}m ${secs % 60}s` +
     (rep.summary ? ` · ${String(rep.summary).slice(0, 1500)}` : ""),
     { omnidim: { call_id: callId, status: p.call_status, duration_secs: secs, recording_url: rec, whatsapp_tool: tool, outcome, attempt,
-      lead_interest: rep.extracted_variables?.lead_interest ?? null, follow_up_time: rep.extracted_variables?.follow_up_time ?? null } }, me.id);
+      lead_interest: rep.extracted_variables?.lead_interest ?? null, follow_up_time: rep.extracted_variables?.follow_up_time ?? null } }, me.id, callRow);
 
   // Only a lead OmniDim still holds gets a result; one already handed to the reps keeps what they did
   if (l.ai_status !== "queued") return `recorded (lead already ${l.ai_status})`;
@@ -316,7 +321,10 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
       ? `OmniDim: not interested${ev.lead_interest ? ` ("${String(ev.lead_interest).slice(0, 200)}")` : ""}. Status left as it was.`
       : "OmniDim: the result was unclear. The lead is back with the reps.");
   }
-  await pool.query("UPDATE leads SET ai_status = $2 WHERE id = $1", [leadId, STATUS_OF[outcome]]);
+  // a lead OmniDim talked to stays OmniDim's, so its leads and payments can be tracked (client, 6 Dec 2026)
+  const talked = outcome === "interested" || outcome === "follow_up" || outcome === "not_interested";
+  await pool.query("UPDATE leads SET ai_status = $2, assigned_to = CASE WHEN $3 THEN COALESCE(assigned_to, $4) ELSE assigned_to END WHERE id = $1",
+    [leadId, STATUS_OF[outcome], talked, me.id]);
   return outcome;
 }
 
@@ -330,12 +338,13 @@ export async function aiPresence() {
   return rows[0] ?? null;
 }
 
-/** The numbers OmniDim sent the booking link to: a payment from one of them shows "Handled by OmniDim". */
+/** The numbers OmniDim sent the booking link to, or whose lead is OmniDim's: a payment from one shows "Handled by OmniDim". */
 export async function aiPaidPhones(phones: string[]): Promise<Set<string>> {
   if (!phones.length) return new Set();
+  const me = await omniUser();
   const { rows } = await pool.query(
     `SELECT DISTINCT w.phone10 FROM wa_sends w WHERE w.phone10 = ANY($1) AND w.status IN ('sent','mock')
-     UNION SELECT l.phone10 FROM leads l WHERE l.phone10 = ANY($1) AND l.ai_status = 'interested'`, [phones]);
+     UNION SELECT l.phone10 FROM leads l WHERE l.phone10 = ANY($1) AND (l.ai_status = 'interested' OR l.assigned_to = $2)`, [phones, me.id]);
   return new Set(rows.map((r) => r.phone10));
 }
 

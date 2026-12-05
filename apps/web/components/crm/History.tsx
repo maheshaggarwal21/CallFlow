@@ -145,7 +145,7 @@ function Entry({ e, first, isOwner, onChanged }: { e: TimelineEntry; first: bool
           <Tag tone={o.whatsapp_tool === "sent" ? "ok" : "neu"} title="Did the agent send the ₹299 link during the call?">WhatsApp during call: {o.whatsapp_tool ?? "not called"}</Tag>
           {o.lead_interest && <Tag title="What the agent heard">Interest: {String(o.lead_interest).slice(0, 80)}</Tag>}
         </div>}
-        {o?.recording_url && <div style={{ marginTop: 8 }}>
+        {e.call?.audio_state === "ok" ? <Audio call={e.call} /> : o?.recording_url && <div style={{ marginTop: 8 }}>
           <audio controls preload="none" src={o.recording_url} style={{ width: "100%", height: 32 }} />
           <a href={o.recording_url} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: AI_PURPLE }}>Open the recording</a>
         </div>}
