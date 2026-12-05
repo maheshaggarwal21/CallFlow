@@ -150,7 +150,7 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                       padding: "0 5px", fontSize: 11, fontWeight: 700, lineHeight: "16px" }}>{p.name.split(" ")[0]}</span>)}
                     {newSince !== undefined && new Date(l.created_at).getTime() > newSince && <Tag tone="ok" title="Arrived while this page was open">new</Tag>}
                     {l.tags?.includes("re-enquired") && <Tag tone="gold">re-enquired</Tag>}
-                    {l.locked_by_name && l.locked_by !== meId && (l.ai_status === "queued" && l.locked_by_name === "OmniDim"
+                    {l.locked_by_name && l.locked_by !== meId && (l.ai_status === "queued" && l.locked_by_name.toLowerCase() === "omnidim"
                       ? <Tag tone="gold" title="OmniDim (the AI) is handling this lead after 5 pm; it comes back to the reps when it is done">🤖 OmniDim handling</Tag>
                       : <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>)}
                     {l.ai_status && !["queued", "skipped"].includes(l.ai_status) && <Tag title={`OmniDim AI call: ${AI_LABEL[l.ai_status] ?? l.ai_status}. Details in the lead's history.`}>🤖 AI</Tag>}
