@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { aiPaidPhones } from "../services/aiCalls.service";
+import { aiFeeType, aiPaidPhones } from "../services/aiCalls.service";
 import { phone10 } from "../lib/crm/phone";
 import pool from "../db/pool";
 import { requireAuth } from "../middleware/auth";
@@ -67,7 +67,7 @@ router.get("/", async (req, res) => {
       return {
         id: p.id, name: p.name, linked_to: p.linkedTo, email: p.email, phone: p.phone, amount: p.amountPaise / 100,
         // the school site files a payment with no rep under the Super Admin: OmniDim's customer is OmniDim's (client, 6 Dec 2026)
-        paid_date: p.paidDate, mode: p.paymentMode, rep: omnidim && p.superAdmin ? "OmniDim" : p.rep, fee_type: p.feeType, receipt_url: p.receiptUrl, created_at: p.createdAt,
+        paid_date: p.paidDate, mode: p.paymentMode, rep: omnidim && p.superAdmin ? "OmniDim" : p.rep, fee_type: omnidim && p.superAdmin ? aiFeeType(p) : p.feeType, receipt_url: p.receiptUrl, created_at: p.createdAt,
         status: statusOf.get(p.id) ?? "1",
         omnidim,
       };

@@ -375,6 +375,10 @@ export async function aiPaidPhones(phones: string[]): Promise<Set<string>> {
   return new Set(rows.map((r) => r.phone10));
 }
 
+/** An OmniDim customer's ₹299 is the trial, even when the school site typed it "Other" (it does for rep-less payments). */
+export const aiFeeType = (p: Pick<Payment, "amountPaise" | "feeType">) =>
+  p.amountPaise === 29_900 && p.feeType.trim().toLowerCase() === "other" ? "Trial" : p.feeType;
+
 /**
  * One person's payments as CallFlow counts them (client, 6 Dec 2026). The school site files a payment with no rep under
  * the Super Admin: one from OmniDim's customer counts for OmniDim instead, and its ₹299 is a trial even when the
@@ -401,7 +405,7 @@ export async function repPayments(id: string, from: string, to: string, fresh = 
     const list = await linked(o.id);
     const ai = await aiOf(list);
     for (const p of list) if (ai.has(phone10(p.phone) ?? "")) {
-      byId.set(p.id, p.amountPaise === 29_900 && p.feeType.trim().toLowerCase() === "other" ? { ...p, feeType: "Trial" } : p);
+      byId.set(p.id, { ...p, feeType: aiFeeType(p) });
     }
   }
   return [...byId.values()].sort((a, b) => (a.paidDate < b.paidDate ? 1 : a.paidDate > b.paidDate ? -1 : 0));
