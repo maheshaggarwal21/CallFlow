@@ -216,12 +216,16 @@ export async function saveAiCall(p: any, leadId: string | null, waitForAudio = f
       secs < 10, secs < 10 ? "Short duration — possible disconnect" : null]);
   if (!row) return null;
   const url = typeof p.recording_url === "string" ? p.recording_url : typeof p.call_report?.recording_url === "string" ? p.call_report.recording_url : null;
-  if (url && secs > 0) {
+  if (url && secs > 0 && RECORDING_URL.test(url)) {
     const audio = saveRecording(row.id, callId, url, Number.isNaN(+at) ? new Date() : at);
     if (waitForAudio) await audio; else void audio;
   }
   return row.id;
 }
+
+/** only OmniDim's own recording links are fetched (the URL comes in the webhook); a 10-min call is about 2.5 MB */
+const RECORDING_URL = /^https:\/\/omnidim\.io\/api\/v1\/recording\/\d+(\?|$)/;
+const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
 
 // shortcut: the retries wait in memory (now, +1 min, +5 min); an API restart in between leaves that call without audio,
 // re-run saveRecording for it if that ever matters
@@ -229,11 +233,14 @@ async function saveRecording(callRowId: string, callId: number, url: string, at:
   for (const wait of [0, 60_000, 300_000]) {
     await sleep(wait);
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      const r = await fetch(url, { signal: AbortSignal.timeout(60_000), redirect: "error" });
       const type = r.headers.get("content-type") ?? "";
       if (!r.ok || !type.startsWith("audio/")) continue; // not ready yet
+      if (Number(r.headers.get("content-length") ?? 0) > MAX_RECORDING_BYTES) break;
+      const body = Buffer.from(await r.arrayBuffer());
+      if (body.length > MAX_RECORDING_BYTES) break;
       const key = `omnidim/${at.toISOString().slice(0, 10)}/${callId}.${/wav/.test(type) ? "wav" : "mp3"}`;
-      if (!(await uploadAudioObject(key, Buffer.from(await r.arrayBuffer()), type))) continue;
+      if (!(await uploadAudioObject(key, body, type))) continue;
       await pool.query("UPDATE calls SET audio_storage_key = $1, updated_at = NOW() WHERE id = $2", [key, callRowId]);
       return;
     } catch { /* try again */ }
