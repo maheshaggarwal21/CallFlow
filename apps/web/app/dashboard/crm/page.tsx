@@ -100,21 +100,21 @@ function LeadsBoard() {
   const others = people.filter((p) => !p.me);
   const presentOn = new Map<string, Present[]>();
   for (const p of others) if (p.lead) presentOn.set(p.lead.id, [...(presentOn.get(p.lead.id) ?? []), p]);
-  // a face clicked: go to the lead that person is on, like Google Sheets; not on this page → search for its code
+  // a face clicked: go to the lead that person is on, like Google Sheets, with the leads around it (client, 2 Dec
+  // 2026); not on screen → All leads opens the page it is on (filters cleared only if they hide it)
+  const [jump, setJump] = useState<{ id: string; at: number } | null>(null);
   const jumpTo = (p: Present) => {
     if (!p.lead) return setToast(`${p.name} hasn't picked a lead yet.`);
     const id = p.lead.id;
     setActive(id);
-    const show = () => {
-      const row = document.querySelector<HTMLElement>(`tr[data-lead="${id}"]`);
-      row?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return !!row;
-    };
-    if (show()) return;
-    setQ(p.lead.lead_code);
-    setF({ ...EMPTY, q: p.lead.lead_code });
-    let tries = 0;
-    const t = setInterval(() => { if (show() || ++tries > 20) clearInterval(t); }, 250);
+    const row = document.querySelector<HTMLElement>(`tr[data-lead="${id}"]`);
+    if (row) return row.scrollIntoView({ behavior: "smooth", block: "center" });
+    setJump({ id, at: Date.now() });
+  };
+  const jumped = (r: "done" | "hidden" | "error") => {
+    if (r === "hidden" && (q || Object.values(f).some(Boolean))) return clearFilters();   // the jump runs again unfiltered
+    if (r !== "done") setToast(r === "hidden" ? "That lead is no longer in the list." : "Couldn't open that lead, try again.");
+    setJump(null);
   };
   const openedAt = useRef(Date.now());
   const knownTotal = useRef<number | null>(null);
@@ -131,7 +131,7 @@ function LeadsBoard() {
   };
 
   // Debounced search box
-  useEffect(() => { const t = setTimeout(() => setF((x) => ({ ...x, q })), 300); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => setF((x) => (x.q === q ? x : { ...x, q })), 300); return () => clearTimeout(t); }, [q]);
   // Deep link: /dashboard/crm?lead=<id>
   useEffect(() => { const id = new URLSearchParams(window.location.search).get("lead"); if (id) setOpen(id); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 4000); return () => clearTimeout(t); }, [toast]);
@@ -278,7 +278,7 @@ function LeadsBoard() {
           <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setF((x) => ({ ...x, q }))} placeholder="Name or contact…" style={sel("1")} /></label>
         <label style={{ ...filterLabel, flex: "1 1 130px" }}>Lead status
           <select value={statusValue} onChange={(e) => setStatus(e.target.value)} style={sel("1")}>
-            <option value="">All statuses</option><option value="s:new">New</option>
+            <option value="">All statuses</option><option value="s:new">Z · New</option>
             {codes.inUse.map((c) => <option key={c.code} value={`c:${c.code}`}>{c.code} · {c.label}</option>)}
             <option value="s:dropped">Dropped</option>
           </select></label>
@@ -335,7 +335,7 @@ function LeadsBoard() {
           <ActiveLead.Provider value={{ id: activeId, set: setActive }}>
           <Section anchor={dueRef} title="Follow-ups today" rows={followUps} onOpen={setOpen} now={now} meId={meId} edit={edit}
             empty="Nothing due now and nothing more scheduled for today" />
-          <AllLeads f={f} size={size} onOpen={setOpen} now={now} meId={meId} newSince={openedAt.current} edit={edit} />
+          <AllLeads f={f} size={size} jump={jump} onJumped={jumped} onOpen={setOpen} now={now} meId={meId} newSince={openedAt.current} edit={edit} />
           </ActiveLead.Provider>
           </PresentOn.Provider>
         </>}
@@ -363,14 +363,37 @@ function Section({ title, rows, onOpen, now, meId, empty, anchor, edit }: {
   );
 }
 
-function AllLeads({ f, size, onOpen, now, meId, newSince, edit }: { f: Filters; size: number; onOpen: (id: string) => void; now: number; meId: string; newSince: number; edit?: TableEdit }) {
+function AllLeads({ f, size, jump, onJumped, onOpen, now, meId, newSince, edit }: {
+  f: Filters; size: number; jump: { id: string; at: number } | null; onJumped: (r: "done" | "hidden" | "error") => void;
+  onOpen: (id: string) => void; now: number; meId: string; newSince: number; edit?: TableEdit;
+}) {
   const [sort, setSort] = useState<SortState>({ sort: "created_at", dir: "desc" });
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [f, sort, size]);
   const { data } = useSWR<{ data: LeadRow[]; total: number }>(`/crm/leads?${qs(f, { ...sort, limit: size, offset: (page - 1) * size })}`, fetcher, { refreshInterval: 30_000 });
   const first = (page - 1) * size + 1;
+  // a face click: find which page the lead is on under these filters and sort, open it, then centre the lead's row
+  const box = useRef<HTMLElement>(null);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    let live = true;
+    api.get<{ index: number | null }>(`/crm/leads/position?${qs(f, { ...sort, id: jump.id })}`).then((r) => {
+      if (!live) return;
+      if (r.index === null) return onJumped("hidden");
+      setPage(Math.floor(r.index / size) + 1);
+      setScrollTo(jump.id);
+      onJumped("done");
+    }, () => live && onJumped("error"));
+    return () => { live = false; };
+  }, [jump, f, sort, size]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!scrollTo || !data) return;   // data here is the jumped-to page's (its key changed with the page)
+    box.current?.querySelector<HTMLElement>(`tr[data-lead="${scrollTo}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setScrollTo(null);
+  }, [scrollTo, data]);
   return (
-    <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
+    <section ref={box} style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
       <SectionTitle count={data?.total} right={data && (
         <span style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 12.5, color: R.mute }}>
           {data.total ? `${first}–${Math.min(first + size - 1, data.total)} of ${data.total}` : ""}

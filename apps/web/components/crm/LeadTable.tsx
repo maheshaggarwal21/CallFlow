@@ -7,7 +7,7 @@ import { createContext, useContext, useState, type CSSProperties, type MouseEven
 import useSWR from "swr";
 import { fetcher } from "@/lib/api";
 import { R } from "@/components/report/kit";
-import { amountInput, leadAmount, DUE_WINDOW_MS, groupPhone, openWati, type CodeMeta, type LeadRow, type WatiTemplates } from "@/lib/crm";
+import { amountInput, leadAmount, DUE_WINDOW_MS, groupPhone, openWati, NEW_CODE, type CodeMeta, type LeadRow, type WatiTemplates } from "@/lib/crm";
 import { WatiIcon, WhatsAppIcon } from "@/components/ui/WABtn";
 import { CodeChip, Tag, tdStyle, thStyle } from "./kit";
 import { Icon } from "./icons";
@@ -169,12 +169,12 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                 <td className={edit ? "crm-edit" : undefined} style={td()} onClick={edit && stop}>
                   {/* The letter only, in its colour; the full name on hover (client, 8 Nov) */}
                   {pick ? <span title={edit?.codes.find((c) => c.code === pick)?.label}><CodeChip code={pick} /></span>
-                    : l.status === "new" || !l.current_code
-                    ? <Tag tone="neu">{l.status === "dropped" ? "Dropped" : "New"}</Tag>
+                    : l.status === "dropped" && !l.current_code ? <Tag tone="neu">Dropped</Tag>
+                    : l.status === "new" || !l.current_code ? <span title={`${NEW_CODE} · New`}><CodeChip code={NEW_CODE} /></span>
                     : <span title={edit?.codes.find((c) => c.code === l.current_code)?.label}><CodeChip code={l.current_code} /></span>}
                   {edit && <select aria-label={`Status for ${l.name}`} value={pick ?? (l.status === "new" ? "" : l.current_code ?? "")} style={OVERLAY}
                     onChange={(e) => e.target.value && pickStatus(l, e.target.value)}>
-                    <option value="">{l.status === "new" ? "New: choose a status" : "Choose a status"}</option>
+                    <option value="">{l.status === "new" ? `${NEW_CODE} · New: choose a status` : "Choose a status"}</option>
                     {edit.codes.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}
                   </select>}
                 </td>
