@@ -78,6 +78,13 @@ async function main() {
   else await req("POST", `/agents/${AGENT}/post-call-actions`, {
     type: "webhook",
     url: hookUrl,
+    // the agent had no other post-call action by 5 Dec 2026, so the webhook asks for the keys lib/ai/rules.ts reads
+    extracted_variables: [
+      { key: "lead_interest", prompt: "One short English sentence on the customer's interest in the ₹299 guitar trial. Start with \"Interested\" if they agreed to join or asked for the payment link; \"Not interested\" if they refused; \"Wants a call later\" if they asked to be called back or need time to think or ask family. Add the reason they gave." },
+      { key: "follow_up_time", prompt: "If the customer asked to be called back, the day and time they said (e.g. \"tomorrow 6 pm\"). Otherwise NA." },
+      { key: "confirmed_whatsapp_number", prompt: "The 10-digit WhatsApp number the customer gave or confirmed, only if it differs from the number called. Otherwise NA." },
+      { key: "callback_phone_number", prompt: "Another phone number the customer asked to be called on, 10 digits. Otherwise NA." },
+    ],
     include: ["summary", "extracted_variables", "sentiment", "fullConversation"],
     trigger_call_statuses: ["completed", "voicemail_detected", "no-answer", "busy", "failed", "canceled"],
   });
