@@ -272,6 +272,8 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
   await saveAiCall(p, leadId).catch((e) => console.error(`[ai] call ${callId} not saved to calls: ${(e as Error).message}`));
   // the history card plays this saved copy (R2, seekable), not OmniDim's link
   const callRow: string | null = (await pool.query("SELECT id FROM calls WHERE source_file_key = $1", [`omnidim/${callId}`])).rows[0]?.id ?? null;
+  // the calls trigger (crm_link_call) hands a new call to OmniDim's nearest saved status, often the previous try's: take it back
+  if (callRow) await pool.query("UPDATE lead_interactions SET call_id = NULL WHERE call_id = $1 AND kind = 'call_outcome'", [callRow]);
   if (!leadId) return "no_lead";
 
   const outcome = classifyAiOutcome(p);

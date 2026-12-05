@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS payment_leads (
 );
 
 -- OmniDim call notes link to their saved call, so the lead history plays the R2 copy (seekable)
+-- (the calls trigger had attached them to OmniDim's nearest saved status, often the previous try's)
+UPDATE lead_interactions i SET call_id = NULL FROM calls c
+WHERE i.call_id = c.id AND c.source = 'omnidim' AND i.kind = 'call_outcome';
 UPDATE lead_interactions i SET call_id = c.id FROM calls c
 WHERE i.kind = 'ai_call' AND i.call_id IS NULL AND c.source_file_key = 'omnidim/' || (i.meta->'omnidim'->>'call_id');
 
