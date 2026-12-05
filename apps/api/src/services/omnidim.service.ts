@@ -1,6 +1,6 @@
 /**
- * OmniDim (the voice agent that calls after-5pm leads; client, 1 Dec 2026). Only two calls, and never anything that
- * edits the agent: add a contact to the dynamic campaign, and read the account balance.
+ * OmniDim (the voice agent that calls new leads; client, 1 Dec 2026). Never anything that edits the agent: add a contact
+ * to the dynamic campaign, cancel its retries, set its daily hours (from the AI settings), read the account balance.
  *   POST {OMNIDIM_API_BASE}/calls/bulk_call/{campaign_id}/add_contact   { to_number, custom_variables, metadata }
  *   GET  {OMNIDIM_API_BASE}/account/balance
  * Mock mode whenever OMNIDIM_API_KEY is unset: nothing goes over the network, the payload is logged.
@@ -44,6 +44,17 @@ export async function cancelRetries(): Promise<number> {
   if (omnidimMock() || !/^\d+$/.test(campaign ?? "")) return 0;
   const d = await call(`/calls/bulk_call/${campaign}/cancel_retries`, { method: "POST", body: "{}" });
   return Number(d.cancelled ?? 0);
+}
+
+/** The campaign dials only inside the calling window: it starts at `start` and stops 15 min after `end` (IST). */
+export async function setCampaignHours(start: string, end: string): Promise<void> {
+  const campaign = process.env.OMNIDIM_CAMPAIGN_ID;
+  if (omnidimMock() || !/^\d+$/.test(campaign ?? "")) return;
+  const hours = (t: string, plus = 0) => Math.round((Number(t.slice(0, 2)) + (Number(t.slice(3, 5)) + plus) / 60) * 100) / 100;
+  await call(`/calls/bulk_call/${campaign}/daily-time-control`, { method: "PUT", body: JSON.stringify({
+    enable_daily_hard_stop: true, daily_stop_time: Math.min(23.98, hours(end, 15)), daily_stop_timezone: "Asia/Kolkata",
+    enable_daily_auto_start: true, daily_start_time: hours(start), daily_start_timezone: "Asia/Kolkata",
+  }) });
 }
 
 export type Balance = { usd: number; minutes: number; rate: number; auto_recharge: boolean; usage_based: boolean };

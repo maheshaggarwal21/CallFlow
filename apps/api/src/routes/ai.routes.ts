@@ -2,12 +2,15 @@
 // Mounted at /api/v1/ai with the CRM (index.ts).
 import { createHash, timingSafeEqual } from "crypto";
 import { Router } from "express";
+import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
+import { requireOwner } from "../middleware/requireOwner";
 import { requirePermission } from "../middleware/requirePermission";
-import { pickTarget } from "../lib/ai/rules";
-import { aiConfig, handleWebhook, sendBooking, summary } from "../services/aiCalls.service";
-import { omnidimMock } from "../services/omnidim.service";
-import { watiConfigured, watiDryRun } from "../services/wati.service";
+import { isMobile, pickTarget } from "../lib/ai/rules";
+import { phone10 } from "../lib/crm/phone";
+import { aiConfig, handleWebhook, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
+import { omnidimMock, setCampaignHours } from "../services/omnidim.service";
+import { listTemplates, watiConfigured, watiDryRun } from "../services/wati.service";
 import pool from "../db/pool";
 
 const router = Router();
@@ -25,6 +28,7 @@ function secretOk(given: unknown, secret: string | undefined) {
  */
 router.post("/tools/send-trial-whatsapp", async (req, res) => {
   if (!secretOk(req.get("x-tool-secret"), process.env.OMNIDIM_TOOL_SECRET)) return res.status(401).json({ status: "failed", reason: "unauthorized" });
+  await loadAiSettings().catch(() => {});
   if (!aiConfig().enabled) return res.json({ status: "failed", reason: "disabled" });
   try {
     const b = req.body ?? {};
@@ -52,16 +56,56 @@ router.post("/webhooks/omnidim", (req, res) => {
     .catch((e) => console.error(`[ai] webhook call ${req.body?.call_id} failed: ${(e as Error).message}`));
 });
 
-/** Codes tab: the AI settings as they are now (read only; secrets only as set / not set). */
-router.get("/settings", requireAuth, requirePermission("crm_settings"), (_req, res) => {
+/** Codes tab: the AI settings as they are now (secrets only as set / not set). */
+router.get("/settings", requireAuth, requirePermission("crm_settings"), async (_req, res) => {
+  await loadAiSettings(true);
   const c = aiConfig();
   return res.json({
-    enabled: c.enabled, window: `${c.start}–${c.end}`, morning: c.morning, test_numbers: c.allow.length,
-    template: c.template, agent: c.agent, calling_number: c.did, campaign: process.env.OMNIDIM_CAMPAIGN_ID || null,
+    enabled: c.enabled, start: c.start, end: c.end, morning: c.morning, test_only: c.testOnly, test_numbers: c.allow,
+    template: c.template, whatsapp: c.whatsapp, catch_up: c.catchUp, agent: c.agent, calling_number: c.did, campaign: process.env.OMNIDIM_CAMPAIGN_ID || null,
     omnidim: omnidimMock() ? "test mode (no key)" : "connected",
     wati: !watiConfigured() ? "not set up" : watiDryRun() ? "test mode (nothing sent)" : "connected",
     secrets: { tool: (process.env.OMNIDIM_TOOL_SECRET ?? "").length >= 32, webhook: (process.env.OMNIDIM_WEBHOOK_SECRET ?? "").length >= 32 },
   });
+});
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time");
+const settingsSchema = z.object({
+  enabled: z.boolean(), start: hhmm, end: hhmm, morning: hhmm, test_only: z.boolean(),
+  test_numbers: z.array(z.string().max(20)).max(20), template: z.string().trim().min(1).max(120), whatsapp: z.boolean(), catch_up: z.boolean(),
+});
+
+/** Codes tab: the Super Admin changes the AI settings (client, 6 Dec 2026). OmniDim's campaign hours follow the window. */
+router.put("/settings", requireAuth, requireOwner, async (req, res) => {
+  const b = settingsSchema.safeParse(req.body);
+  const no = (message: string) => res.status(400).json({ error: message, message });
+  if (!b.success) return no(b.error.issues[0].message);
+  const v = b.data;
+  if (v.start >= v.end) return no("Calling must end after it starts");
+  if (v.end > "23:00") return no("Calling must end by 23:00");
+  const numbers = [...new Set(v.test_numbers.map((x) => phone10(x)).filter((x): x is string => !!x))];
+  if (numbers.length !== v.test_numbers.filter((x) => x.trim()).length || !numbers.every(isMobile)) return no("Each test number must be a 10-digit Indian mobile");
+  if (v.test_only && !numbers.length) return no("Add at least one test number, or switch \"Test numbers only\" off");
+  // the template's variables come from WATI (the first one gets the customer's name)
+  let params = aiConfig().template === v.template ? aiConfig().params : null;
+  if (watiConfigured()) {
+    const t = (await listTemplates().catch(() => [])).find((x) => x.name === v.template);
+    if (!t && !params) return no("That WhatsApp template isn't an approved template in WATI");
+    if (t) params = t.params.map((p) => p.name);
+  }
+  const value: AiSaved = { ...v, test_numbers: numbers, params: params ?? ["1"] };
+  await pool.query(
+    `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ('ai', $1, $2, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+    [JSON.stringify(value), req.user!.sub]);
+  await loadAiSettings(true);
+  // every save, so a failed one is fixed by saving again
+  try { await setCampaignHours(v.start, v.end); } catch (e) {
+    console.error(`[ai] campaign hours not set: ${(e as Error).message}`);
+    const message = "Saved, but OmniDim's calling hours could not be changed. Try saving again.";
+    return res.status(502).json({ error: message, message });
+  }
+  return res.json({ ok: true });
 });
 
 /** Codes tab / AI panel: one day's numbers (same as the 22:00 mail). */

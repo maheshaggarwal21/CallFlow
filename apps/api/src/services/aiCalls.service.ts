@@ -5,7 +5,7 @@
  *   during the call the agent calls sendBooking (the WhatsApp tool) → WATI template with the ₹299 link
  *   after the call, OmniDim's webhook → handleWebhook: Interested = G, Call later = D at 9:30, No answer = A at 9:30,
  *     Not interested / Unclear = a note only. The AI never sets any other code.
- *   22:00 IST → eveningClose: leftovers handed to the reps, the owner's summary mail.
+ *   calling end + 30 min → eveningClose: leftovers handed to the reps, the owner's summary mail.
  */
 import pool from "../db/pool";
 import { phone10 } from "../lib/crm/phone";
@@ -18,23 +18,44 @@ import { sendMail } from "./mail.service";
 import { uploadAudioObject } from "./storage.service";
 import { paymentsFor, PaymentsError, type Payment } from "./payments.service";
 
+/**
+ * What the Super Admin sets on the Codes tab (client, 6 Dec 2026), kept in crm_settings "ai". Until the first save,
+ * and for anything not saved, the server's .env decides. Read again at most every 30 s (loadAiSettings).
+ */
+export type AiSaved = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[];
+  template: string; params: string[]; whatsapp: boolean; catch_up: boolean };
+let saved: Partial<AiSaved> = {};
+let savedAt = 0;
+export async function loadAiSettings(force = false) {
+  if (!force && Date.now() - savedAt < 30_000) return;
+  saved = (await pool.query("SELECT value FROM crm_settings WHERE key = 'ai'")).rows[0]?.value ?? {};
+  savedAt = Date.now();
+}
+const envAllow = () => (process.env.AI_CALL_ALLOWLIST ?? "").split(",").map((s) => phone10(s)).filter((p): p is string => !!p);
+
 export const aiConfig = () => ({
-  enabled: process.env.AI_AFTER5PM_ENABLED === "true",
-  allow: (process.env.AI_CALL_ALLOWLIST ?? "").split(",").map((s) => phone10(s)).filter((p): p is string => !!p),
-  start: process.env.AI_WINDOW_START || "17:00",
-  end: process.env.AI_WINDOW_END || "21:30",
-  morning: process.env.AI_MORNING_CALLBACK_TIME || "09:30",
+  enabled: saved.enabled ?? process.env.AI_AFTER5PM_ENABLED === "true",
+  /** test numbers only: OmniDim calls (and WhatsApps) only `allow` */
+  testOnly: saved.test_only ?? envAllow().length > 0,
+  allow: saved.test_numbers ?? envAllow(),
+  start: saved.start ?? (process.env.AI_WINDOW_START || "17:00"),
+  end: saved.end ?? (process.env.AI_WINDOW_END || "21:30"),
+  morning: saved.morning ?? (process.env.AI_MORNING_CALLBACK_TIME || "09:30"),
+  /** WhatsApp on: the ₹299 link goes out through WATI; off: nothing is sent and the lead says to send it by hand */
+  whatsapp: saved.whatsapp ?? true,
+  /** when calling opens, the new leads since midnight IST get their call too */
+  catchUp: saved.catch_up ?? process.env.AI_CATCH_UP_NIGHT === "true",
   did: process.env.OMNIDIM_DID || "+919429491612",
   agent: process.env.OMNIDIM_AGENT_ID || "286468",
-  template: process.env.WATI_TEMPLATE_BOOKING || "12_days_299_booking_details",
+  template: saved.template ?? (process.env.WATI_TEMPLATE_BOOKING || "12_days_299_booking_details"),
   /** the template's variables in order; the first is the customer's name (12_days_299_booking_details has one: "1") */
-  params: (process.env.WATI_TEMPLATE_BOOKING_PARAMS || "1").split(",").map((x) => x.trim()).filter(Boolean),
+  params: saved.params ?? (process.env.WATI_TEMPLATE_BOOKING_PARAMS || "1").split(",").map((x) => x.trim()).filter(Boolean),
   minBalance: Number(process.env.OMNIDIM_MIN_BALANCE_USD || 10),
   rate: Number(process.env.OMNIDIM_RATE_PER_MIN_USD || 0.063),
   /** the codes the AI may set (client, 1 Dec 2026): nothing else, ever */
   codes: { interested: "G", follow_up: "D", unreachable: "A" } as const,
 });
-const allowed = (p: string) => { const a = aiConfig().allow; return !a.length || a.includes(p); };
+const allowed = (p: string) => { const c = aiConfig(); return !c.testOnly || c.allow.includes(p); };
 
 let omni: { id: string; name: string } | null = null;
 /** The OmniDim user (migration 036): it saves the AI's results, holds the lock, shows as a face on Leads. */
@@ -68,6 +89,7 @@ export type QueueResult = "queued" | "off" | "invalid_number" | "not_allowlisted
  * the reps, with the reason saved. Switched off = the lead isn't touched at all.
  */
 export async function maybeQueueAiCall(leadId: string, now = new Date(), backoff = [2_000, 10_000]): Promise<QueueResult> {
+  await loadAiSettings();
   const c = aiConfig();
   if (!c.enabled) return "off";
   const { rows: [l] } = await pool.query(
@@ -133,6 +155,7 @@ export async function sendBooking(p10: string, name: string, leadId: string | nu
   const c = aiConfig();
   if (!isMobile(p10)) return { status: "failed", reason: "invalid_number" };
   if (!allowed(p10)) return { status: "failed", reason: "not_allowlisted" };
+  if (!c.whatsapp) return { status: "failed", reason: "whatsapp_off" };
   const { rows: [done] } = await pool.query(
     `SELECT count(*)::int AS n FROM wa_sends
      WHERE phone10 = $1 AND template = $2 AND status IN ('sent','mock') AND created_at > NOW() - INTERVAL '24 hours'`,
@@ -256,6 +279,7 @@ const LABEL: Record<string, string> = { "no-answer": "no answer", busy: "busy", 
 
 /** Returns what was done, for logs and tests. Safe to call twice with the same call: the second is ignored. */
 export async function handleWebhook(p: any, now = new Date()): Promise<string> {
+  await loadAiSettings();
   const c = aiConfig();
   const callId = Number(p?.call_id);
   if (!Number.isSafeInteger(callId) || callId <= 0) return "no_call_id";
@@ -310,7 +334,7 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
       const other = [ev.confirmed_whatsapp_number, ev.callback_phone_number].map((x) => phone10(String(x ?? ""))).find(isMobile);
       sent = (await sendBooking(other ?? l.phone10, l.name, leadId, "ai_webhook_fallback", 15_000)).status === "sent";
     }
-    if (!sent) await alert("wa_fallback_failed", "payment link NOT delivered", `An interested lead did not get the ₹299 link on WhatsApp. Open it in Leads and send it by hand. Lead id ${leadId}`);
+    if (!sent && c.whatsapp) await alert("wa_fallback_failed", "payment link NOT delivered", `An interested lead did not get the ₹299 link on WhatsApp. Open it in Leads and send it by hand. Lead id ${leadId}`);
     await setCode(leadId, c.codes.interested, null, sent
       ? "OmniDim handled this call and sent the payment link on WhatsApp"
       : "OmniDim handled this call: interested, but the payment link was NOT delivered. Send it by hand.");
@@ -383,7 +407,13 @@ export async function repPayments(id: string, from: string, to: string, fresh = 
   return [...byId.values()].sort((a, b) => (a.paidDate < b.paidDate ? 1 : a.paidDate > b.paidDate ? -1 : 0));
 }
 
-// ── 5. Daily jobs (IST): 16:30 balance check, 22:00 evening close + summary ──
+// ── 5. Daily jobs (IST): balance check 1 h before calling opens, close + summary 30 min after it ends ──
+
+/** "HH:MM" moved by `min` minutes, kept inside the same day (00:00–23:58) */
+export const shiftTime = (hhmm: string, min: number) => {
+  const m = Math.min(23 * 60 + 58, Math.max(0, Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) + min));
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
 
 export async function balanceCheck() {
   const c = aiConfig();
@@ -397,7 +427,7 @@ export async function balanceCheck() {
   return { ...b, problems };
 }
 
-/** After OmniDim stops (21:45): waiting retries cancelled, leftovers to the reps, then the owner's summary. */
+/** After calling ends (+30 min): waiting retries cancelled, leftovers to the reps, then the owner's summary. */
 export async function eveningClose(now = new Date()) {
   const c = aiConfig();
   const me = await omniUser();
@@ -408,10 +438,10 @@ export async function eveningClose(now = new Date()) {
   const morning = nextMorning(now, c.morning);
   for (const l of left) {
     if (l.ai_attempts > 0) {
-      await setCode(l.id, c.codes.unreachable, morning, `OmniDim: no answer by 9:45 pm (${l.ai_attempts} ${l.ai_attempts === 1 ? "try" : "tries"}). Back with the reps.`);
+      await setCode(l.id, c.codes.unreachable, morning, `OmniDim: no answer by the end of calling (${c.end}, ${l.ai_attempts} ${l.ai_attempts === 1 ? "try" : "tries"}). Back with the reps.`);
       await pool.query("UPDATE leads SET ai_status = 'unreachable' WHERE id = $1", [l.id]);
     } else {
-      await release(l.id, "OmniDim didn't reach this lead before 9:45 pm. It's back with the reps.");
+      await release(l.id, `OmniDim didn't reach this lead before calling ended (${c.end}). It's back with the reps.`);
       await pool.query("UPDATE leads SET ai_status = 'unclear', ai_skip_reason = 'not_reached' WHERE id = $1", [l.id]);
     }
   }
@@ -490,18 +520,20 @@ export function startAiJobs() {
       [`ai_job_${key}`, JSON.stringify(day)]);
     if (rowCount) await run().catch((e) => console.error(`[ai] ${key} failed: ${(e as Error).message}`));
   };
-  const tick = () => {
+  const tick = async () => {
+    await loadAiSettings().catch((e) => console.error(`[ai] settings not read: ${(e as Error).message}`));
     const now = new Date();
-    if (!aiConfig().enabled) return;
-    void at("balance", "16:30", now, () => balanceCheck()).catch(() => {});
-    if (process.env.AI_CATCH_UP_NIGHT === "true") void at("catchup", aiConfig().start, now, () => catchUpNight(now)).catch(() => {});
-    void at("close", "22:00", now, async () => {
+    const c = aiConfig();
+    if (!c.enabled) return;
+    void at("balance", shiftTime(c.start, -60), now, () => balanceCheck()).catch(() => {});
+    if (c.catchUp) void at("catchup", c.start, now, () => catchUpNight(now)).catch(() => {});
+    void at("close", shiftTime(c.end, 30), now, async () => {
       const r = await eveningClose(now);
       const to = alertTo();
       if (to.length) await sendMail({ to, subject: `CallFlow AI calls ${r.summary.day}: ${r.summary.interested} interested, ${r.summary.called} called`, text: summaryText(r.summary) });
     }).catch(() => {});
   };
-  setInterval(tick, 60_000).unref();
-  console.log("[ai] daily jobs on (16:30 balance check, 22:00 close + summary)");
+  setInterval(() => void tick(), 60_000).unref();
+  console.log("[ai] daily jobs on (balance check before calling opens, close + summary after it ends; times from the AI settings)");
 }
 

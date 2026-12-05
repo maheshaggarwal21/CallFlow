@@ -37,34 +37,94 @@ export default function CrmSettingsPage() {
   );
 }
 
-type AiSettings = { enabled: boolean; window: string; morning: string; test_numbers: number; template: string; agent: string; calling_number: string;
-  campaign: string | null; omnidim: string; wati: string; secrets: { tool: boolean; webhook: boolean } };
+type AiSettings = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[]; template: string;
+  whatsapp: boolean; catch_up: boolean; agent: string; calling_number: string; campaign: string | null; omnidim: string; wati: string;
+  secrets: { tool: boolean; webhook: boolean } };
 type AiSummary = { seen: number; pushed: number; called: number; calls: number; minutes: number; cost_usd: number; interested: number; follow_up: number;
   not_interested: number; unreachable: number; unclear: number; skipped: { reason: string; n: number }[]; whatsapp: { trigger: string; status: string; n: number }[] };
+type Editable = Pick<AiSettings, "enabled" | "start" | "end" | "morning" | "test_only" | "template" | "whatsapp" | "catch_up"> & { numbers: string };
 
-/** After-5pm AI calls (client, 1 Dec 2026): the settings as they are on the server (changed there, not here) and today's numbers. */
+/** On / off switch. */
+function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+      style={{ width: 44, height: 24, borderRadius: 12, border: 0, padding: 2, cursor: disabled ? "default" : "pointer", flex: "none",
+        background: on ? R.good : "#d9cbb8", opacity: disabled ? 0.6 : 1, transition: "background .15s" }}>
+      <span aria-hidden style={{ display: "block", width: 20, height: 20, borderRadius: 10, background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,.25)",
+        transform: on ? "translateX(20px)" : "none", transition: "transform .15s" }} />
+    </button>
+  );
+}
+
+/** The AI calls (OmniDim; client, 1 Dec 2026): the Super Admin switches and sets them here (6 Dec 2026), and today's numbers. */
 function AiPanel() {
-  const { data: s } = useSWR<AiSettings>("/ai/settings", fetcher);
+  const { me } = useCrmMe();
+  const owner = !!me?.is_owner;
+  const { data: s, mutate } = useSWR<AiSettings>("/ai/settings", fetcher);
   const { data: t } = useSWR<AiSummary>("/ai/summary", fetcher, { refreshInterval: 60_000 });
-  if (!s) return null;
-  const row = (k: string, v: React.ReactNode) => (
-    <tr><td style={{ ...tdStyle, color: R.mute, width: 220 }}>{k}</td><td style={{ ...tdStyle, fontWeight: 600 }}>{v}</td></tr>);
+  const { data: tpl } = useSWR<{ templates: { name: string }[] }>(owner ? "/crm/wati/templates" : null, fetcher);
+  const [v, setV] = useState<Editable | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => { if (s && !v) setV({ ...s, numbers: s.test_numbers.join(", ") }); }, [s, v]);
+  useEffect(() => { if (!saved) return; const x = setTimeout(() => setSaved(false), 2500); return () => clearTimeout(x); }, [saved]);
+  if (!s || !v) return null;
+  const set = (patch: Partial<Editable>) => setV({ ...v, ...patch });
+  const save = async () => {
+    setErr(""); setBusy(true);
+    try {
+      const { numbers, ...rest } = v;
+      await api.put("/ai/settings", { ...rest, test_numbers: numbers.split(/[\s,]+/).filter(Boolean) });
+      setSaved(true);
+      const fresh = await mutate();
+      if (fresh) setV({ ...fresh, numbers: fresh.test_numbers.join(", ") });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const row = (k: string, val: React.ReactNode, hint?: string) => (
+    <tr><td style={{ ...tdStyle, color: R.mute, width: 230, verticalAlign: "top" }}>{k}{hint && <div style={{ fontSize: 11.5, marginTop: 2 }}>{hint}</div>}</td>
+      <td style={{ ...tdStyle, fontWeight: 600 }}>{val}</td></tr>);
+  const line = (...xs: React.ReactNode[]) => <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>{xs}</div>;
+  const time = (value: string, onChange: (x: string) => void, label: string) =>
+    <input type="time" aria-label={label} value={value} disabled={!owner} onChange={(e) => onChange(e.target.value)} style={{ ...inputStyle, width: 130 }} />;
   const wa = (st: string) => (t?.whatsapp ?? []).filter((w) => w.status === st).reduce((n, w) => n + w.n, 0);
+  const names = tpl?.templates.map((x) => x.name) ?? [];
   return (
     <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
-      <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>🤖 After-5pm AI calls (OmniDim)</h2>
-      <p style={{ margin: "0 0 10px", fontSize: 12.5, color: R.mute }}>Read only: these are set on the server. New leads in the window are called by the AI; reps come first.</p>
-      <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 720, fontSize: 13 }}><tbody>
-        {row("Switched on", s.enabled ? "Yes" : "No: no lead is sent to OmniDim")}
-        {row("Calling window (IST)", s.window)}
-        {row("Call later / no answer go to reps at", `${s.morning} next morning (Sunday skipped)`)}
-        {row("Test numbers only", s.test_numbers ? `Yes, ${s.test_numbers} number${s.test_numbers === 1 ? "" : "s"}` : "No: every lead")}
-        {row("WhatsApp template", s.template)}
+      <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>🤖 AI calls (OmniDim)</h2>
+      <p style={{ margin: "0 0 10px", fontSize: 12.5, color: R.mute }}>
+        New leads inside the calling hours are called by the AI; reps come first. {owner ? "Changes apply within a minute of saving." : "Only the Super Admin can change these."}</p>
+      <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 760, fontSize: 13 }}><tbody>
+        {row("Switched on", line(<Switch key="s" on={v.enabled} onChange={(x) => set({ enabled: x })} label="AI calling" disabled={!owner} />,
+          <span key="t">{v.enabled ? "On: the AI calls new leads" : "Off: no lead is sent to OmniDim"}</span>))}
+        {row("Calling hours (IST)", line(time(v.start, (x) => set({ start: x }), "Calling starts"), <span key="to">to</span>, time(v.end, (x) => set({ end: x }), "Calling ends")),
+          "OmniDim's own campaign hours follow these")}
+        {row("Call the night's leads when calling opens", line(<Switch key="s" on={v.catch_up} onChange={(x) => set({ catch_up: x })} label="Call the night's leads" disabled={!owner} />,
+          <span key="t">{v.catch_up ? `On: new leads since midnight are called at ${v.start}` : "Off: leads outside the hours stay with the reps"}</span>))}
+        {row("Call later / no answer go to reps at", line(time(v.morning, (x) => set({ morning: x }), "Back to the reps at"), <span key="t">next morning (Sunday skipped)</span>))}
+        {row("Test numbers only", <div style={{ display: "grid", gap: 6 }}>
+          {line(<Switch key="s" on={v.test_only} onChange={(x) => set({ test_only: x })} label="Test numbers only" disabled={!owner} />,
+            <span key="t">{v.test_only ? "On: only these numbers are called" : "Off: every new lead"}</span>)}
+          {v.test_only && <input aria-label="Test numbers" value={v.numbers} disabled={!owner} onChange={(e) => set({ numbers: e.target.value })}
+            placeholder="10-digit mobiles, comma separated: 9876543210, 9123456789" style={{ ...inputStyle, maxWidth: 420, fontWeight: 400 }} />}
+        </div>)}
+        {row("WhatsApp template", owner
+          ? <select aria-label="WhatsApp template" value={v.template} onChange={(e) => set({ template: e.target.value })} style={{ ...inputStyle, maxWidth: 420 }}>
+              {!names.includes(v.template) && <option value={v.template}>{v.template}</option>}
+              {names.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          : v.template, "The ₹299 link the AI sends; its first variable gets the customer's name")}
+        {row("WhatsApp (WATI)", line(<Switch key="s" on={v.whatsapp} onChange={(x) => set({ whatsapp: x })} label="WhatsApp sending" disabled={!owner} />,
+          <span key="t">{v.whatsapp ? `On · ${s.wati}` : "Off: no link is sent; the lead says to send it by hand"}</span>))}
         {row("OmniDim", `${s.omnidim} · agent ${s.agent} · ${s.calling_number} · campaign ${s.campaign ?? "not set"}`)}
-        {row("WATI", s.wati)}
         {row("Secrets for OmniDim", s.secrets.tool && s.secrets.webhook ? "set" : "NOT set: OmniDim's calls to CallFlow are refused")}
         {t && row("Today", `${t.pushed} sent to OmniDim · ${t.called} called (${t.minutes} min, ~$${t.cost_usd}) · ${t.interested} interested · ${t.follow_up} call later · ${t.not_interested} not interested · ${t.unreachable} no answer · WhatsApp ${wa("sent") + wa("mock")} sent, ${wa("failed")} failed`)}
       </tbody></table>
+      {owner && <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 10 }}>
+        <Btn onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Btn>
+        {saved && <span role="status" style={{ color: R.good, fontSize: 13, fontWeight: 600 }}>Saved ✓</span>}
+        {err && <span role="alert" style={{ color: R.bad, fontSize: 13 }}>{err}</span>}
+      </div>}
     </section>
   );
 }
