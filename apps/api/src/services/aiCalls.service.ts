@@ -358,7 +358,7 @@ export async function aiPaidPhones(phones: string[]): Promise<Set<string>> {
  */
 export async function repPayments(id: string, from: string, to: string, fresh = false): Promise<Payment[]> {
   const me = await omniUser();
-  const { rows: owners } = await pool.query<{ id: string }>("SELECT id FROM employees WHERE role = 'owner' AND id <> $1", [me.id]);
+  const { rows: owners } = await pool.query<{ id: string }>("SELECT id FROM employees WHERE role = 'owner' AND status = 'active' AND id <> $1", [me.id]);
   const isOwner = owners.some((o) => o.id === id);
   if (id !== me.id && !isOwner) return paymentsFor(id, from, to, fresh);
   const aiOf = async (list: Payment[]) => aiPaidPhones([...new Set(list.map((p) => phone10(p.phone)).filter((x): x is string => !!x))]);
@@ -367,13 +367,14 @@ export async function repPayments(id: string, from: string, to: string, fresh = 
     const ai = await aiOf(list);
     return list.filter((p) => !ai.has(phone10(p.phone) ?? ""));
   }
-  const own = await paymentsFor(id, from, to, fresh).catch((e) => {
+  // someone the school site hasn't linked has no payments there
+  const linked = (pid: string) => paymentsFor(pid, from, to, fresh).catch((e) => {
     if (e instanceof PaymentsError && /isn't linked/.test(e.message)) return [] as Payment[];
     throw e;
   });
-  const byId = new Map(own.map((p) => [p.id, p]));
+  const byId = new Map((await linked(id)).map((p) => [p.id, p]));
   for (const o of owners) {
-    const list = await paymentsFor(o.id, from, to, fresh);
+    const list = await linked(o.id);
     const ai = await aiOf(list);
     for (const p of list) if (ai.has(phone10(p.phone) ?? "")) {
       byId.set(p.id, p.amountPaise === 29_900 && p.feeType.trim().toLowerCase() === "other" ? { ...p, feeType: "Trial" } : p);
