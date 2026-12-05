@@ -22,7 +22,7 @@ const mask = (s: string) => s.replace(process.env.OMNIDIM_TOOL_SECRET || "\u0000
 
 async function req(method: string, path: string, body?: unknown, readOnly = false): Promise<any> {
   // never anything that changes the agent itself (client rule): only these paths are allowed to write
-  if (!readOnly && !/^\/(phone_number\/attach|integrations\/custom-api|agents\/\d+\/(integrations|post_call_actions)|calls\/bulk_call(\/\d+\/daily-time-control)?)$/.test(path)) {
+  if (!readOnly && !/^\/(phone_number\/attach|integrations\/custom-api|agents\/\d+\/(integrations|post-call-actions)|calls\/bulk_call\/(create|\d+\/daily-time-control))$/.test(path)) {
     throw new Error(`refusing ${method} ${path}: not one of the setup's additions`);
   }
   console.log(`\n${apply || readOnly ? "→" : "[dry run]"} ${method} ${path}${body ? `\n${mask(JSON.stringify(body, null, 2))}` : ""}`);
@@ -50,8 +50,11 @@ async function main() {
   if (phone.active_bot_id !== AGENT) await req("POST", "/phone_number/attach", { phone_number_id: PHONE_ID, agent_id: AGENT });
   else console.log(`\n✓ number ${phone.phone_number} already on agent ${AGENT}`);
 
-  // 2. the WhatsApp tool (its description matches the prompt's payment step, docs/ai-after5pm/PROMPT_CHANGE.md)
-  const tool = await req("POST", "/integrations/custom-api", {
+  // 2. the WhatsApp tool (its description matches the prompt's payment step, docs/ai-after5pm/PROMPT_CHANGE.md);
+  // skipped when the agent already has it, so a re-run after a stop adds nothing twice
+  const hasTool = JSON.stringify(agent?.integrations ?? []).includes("send_trial_booking_whatsapp");
+  if (hasTool) console.log(`\n✓ agent ${AGENT} already has send_trial_booking_whatsapp`);
+  const tool = hasTool ? null : await req("POST", "/integrations/custom-api", {
     name: "send_trial_booking_whatsapp",
     url: `${SITE}/api/v1/ai/tools/send-trial-whatsapp`,
     method: "POST",
@@ -65,18 +68,22 @@ async function main() {
     request_timeout: 8,
   });
   const toolId = tool?.id ?? tool?.integration?.id ?? 0; // 0 in a dry run
-  await req("POST", `/agents/${AGENT}/integrations`, { integration_id: toolId });
+  if (!hasTool) await req("POST", `/agents/${AGENT}/integrations`, { integration_id: toolId });
 
   // 3. post-call webhook: every status, no keys defined (it receives every key the email action extracts)
-  await req("POST", `/agents/${AGENT}/post_call_actions`, {
+  // (OmniDim renamed the path to post-call-actions by 5 Dec 2026; skipped when our webhook is already there)
+  const actions = await req("GET", `/agents/${AGENT}/post-call-actions`, undefined, true);
+  const hookUrl = `${SITE}/api/v1/ai/webhooks/omnidim?token=${process.env.OMNIDIM_WEBHOOK_SECRET}`;
+  if (actions?.actions?.some((a: any) => a.url === hookUrl)) console.log("\n✓ webhook already on the agent");
+  else await req("POST", `/agents/${AGENT}/post-call-actions`, {
     type: "webhook",
-    url: `${SITE}/api/v1/ai/webhooks/omnidim?token=${process.env.OMNIDIM_WEBHOOK_SECRET}`,
+    url: hookUrl,
     include: ["summary", "extracted_variables", "sentiment", "fullConversation"],
     trigger_call_statuses: ["completed", "voicemail_detected", "no-answer", "busy", "failed", "canceled"],
   });
 
   // 4. the dynamic campaign: one call at a time, 2 retries (+20, +60 min), IST window
-  const camp = await req("POST", "/calls/bulk_call", {
+  const camp = await req("POST", "/calls/bulk_call/create", {
     name: "After-5pm leads (AI)", phone_number_id: PHONE_ID, bot_id: AGENT, is_dynamic: true, timezone: "Asia/Kolkata",
     concurrent_call_limit: 1, enabled_reschedule_call: false, skip_known_invalid_numbers: true,
     retry_config: { auto_retry: true, retry_steps: [{ delay: 20, unit: "minutes" }, { delay: 60, unit: "minutes" }],
