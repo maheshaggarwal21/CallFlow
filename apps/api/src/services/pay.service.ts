@@ -16,7 +16,8 @@ import {
   commissionOn, dailySalary, dayPaise, extrasAndDeductions, isOther, isTrial, monthBounds, monthPayout, proRated,
   type DayTargets, type PayDay, type PayDayInput, type PayPlan,
 } from "../lib/payroll";
-import { paymentsConfigured, paymentsFor, PaymentsError, type Payment } from "./payments.service";
+import { paymentsConfigured, PaymentsError, type Payment } from "./payments.service";
+import { repPayments } from "./aiCalls.service";
 
 /** The columns `monthPay` needs for each person (alias `e`). */
 export const PAY_COLS = `e.id, e.name, e.role, e.status, e.employee_code, e.color_index,
@@ -158,7 +159,7 @@ export async function findLatePayments(today: string = istDateKey(new Date())): 
     for (const r of rows) {
       const known = new Set(((r.pay as MonthPay).payments ?? []).map((p) => p.id));
       let now: Payment[];
-      try { now = await paymentsFor(r.id, b.from, b.to, true); } catch { continue; }
+      try { now = await repPayments(r.id, b.from, b.to, true); } catch { continue; }
       // an "Other" payment (event / special) earns no commission, so it is never listed
       for (const p of now.filter((x) => !known.has(x.id) && !isOther(x))) {
         const c = commissionOn(r as PayEmployee, [p]);
@@ -191,7 +192,7 @@ async function livePay(emps: PayEmployee[], month: string, today: string, previe
       const last = daily ? (cutoff < b.to ? cutoff : b.to) : (e.left_on && e.left_on < b.to ? e.left_on : b.to);
       let list: Payment[] = [], error: string | null = null;
       if (connected && last >= b.from) {
-        try { list = await paymentsFor(e.id, b.from, last); } catch (err) {
+        try { list = await repPayments(e.id, b.from, last); } catch (err) {
           if (!(err instanceof PaymentsError)) throw err;
           error = err.message;
         }

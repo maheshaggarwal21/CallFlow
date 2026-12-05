@@ -8,7 +8,8 @@ import { requireOwner } from "../middleware/requireOwner";
 import { open as unsealPassword, seal as sealPassword, vaultConfigured } from "../lib/passwordVault";
 import { resolveRange, istDateKey } from "../lib/dateRange";
 import { commissionOn, feeCommission, isTrial, monthBounds, monthPayout, proRated, type PayPlan } from "../lib/payroll";
-import { paymentsConfigured, paymentsFor, PaymentsError, type Payment } from "../services/payments.service";
+import { paymentsConfigured, PaymentsError, type Payment } from "../services/payments.service";
+import { repPayments } from "../services/aiCalls.service";
 import { monthPay, PAY_COLS, periodTargets, requestToday, type PayEmployee } from "../services/pay.service";
 
 // The Users tab (client, 12 Nov 2026): one account per person with rank, tabs, salary rule, line and targets.
@@ -165,8 +166,8 @@ router.get(["/me/summary", "/:id/summary"], async (req, res) => {
   if (paymentsConfigured()) {
     try {
       [list, todays] = await Promise.all([
-        paymentsFor(id, istDateKey(start), lastDay),
-        paymentsFor(id, targetDay, targetDay),
+        repPayments(id, istDateKey(start), lastDay),
+        repPayments(id, targetDay, targetDay),
       ]);
     } catch (e) {
       if (!(e instanceof PaymentsError)) throw e;

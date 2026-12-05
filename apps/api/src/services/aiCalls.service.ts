@@ -16,6 +16,7 @@ import { addContact, cancelRetries, getBalance, omnidimMock } from "./omnidim.se
 import { sendTemplate } from "./wati.service";
 import { sendMail } from "./mail.service";
 import { uploadAudioObject } from "./storage.service";
+import { paymentsFor, PaymentsError, type Payment } from "./payments.service";
 
 export const aiConfig = () => ({
   enabled: process.env.AI_AFTER5PM_ENABLED === "true",
@@ -133,12 +134,12 @@ export async function sendBooking(p10: string, name: string, leadId: string | nu
   if (!isMobile(p10)) return { status: "failed", reason: "invalid_number" };
   if (!allowed(p10)) return { status: "failed", reason: "not_allowlisted" };
   const { rows: [done] } = await pool.query(
-    `SELECT count(*)::int AS n, max(created_at) AS last FROM wa_sends
+    `SELECT count(*)::int AS n FROM wa_sends
      WHERE phone10 = $1 AND template = $2 AND status IN ('sent','mock') AND created_at > NOW() - INTERVAL '24 hours'`,
     [p10, c.template]);
-  // the agent sends it again when the customer asks (client, 6 Dec 2026); a second call within a minute is the agent
-  // firing twice, 3 a day is the cap, and the after-call fallback only sends when nothing was sent
-  if (done.n && (trigger === "ai_webhook_fallback" || done.n >= 3 || Date.now() - new Date(done.last).getTime() < 60_000)) return { status: "sent" };
+  // the agent sends it again whenever the customer asks (client, 6 Dec 2026: no waiting time). 5 a day only stops an agent
+  // stuck in a loop from flooding a customer's WhatsApp; the after-call fallback only sends when nothing was sent
+  if (done.n && (trigger === "ai_webhook_fallback" || done.n >= 5)) return { status: "sent" };
 
   const started = Date.now();
   let status: "sent" | "mock" | "failed" = "failed", reason = "";
@@ -350,6 +351,37 @@ export async function aiPaidPhones(phones: string[]): Promise<Set<string>> {
   return new Set(rows.map((r) => r.phone10));
 }
 
+/**
+ * One person's payments as CallFlow counts them (client, 6 Dec 2026). The school site files a payment with no rep under
+ * the Super Admin: one from OmniDim's customer counts for OmniDim instead, and its ₹299 is a trial even when the
+ * school site typed it "Other". Everyone else gets the school site's list as it is.
+ */
+export async function repPayments(id: string, from: string, to: string, fresh = false): Promise<Payment[]> {
+  const me = await omniUser();
+  const { rows: owners } = await pool.query<{ id: string }>("SELECT id FROM employees WHERE role = 'owner' AND id <> $1", [me.id]);
+  const isOwner = owners.some((o) => o.id === id);
+  if (id !== me.id && !isOwner) return paymentsFor(id, from, to, fresh);
+  const aiOf = async (list: Payment[]) => aiPaidPhones([...new Set(list.map((p) => phone10(p.phone)).filter((x): x is string => !!x))]);
+  if (isOwner) {
+    const list = await paymentsFor(id, from, to, fresh);
+    const ai = await aiOf(list);
+    return list.filter((p) => !ai.has(phone10(p.phone) ?? ""));
+  }
+  const own = await paymentsFor(id, from, to, fresh).catch((e) => {
+    if (e instanceof PaymentsError && /isn't linked/.test(e.message)) return [] as Payment[];
+    throw e;
+  });
+  const byId = new Map(own.map((p) => [p.id, p]));
+  for (const o of owners) {
+    const list = await paymentsFor(o.id, from, to, fresh);
+    const ai = await aiOf(list);
+    for (const p of list) if (ai.has(phone10(p.phone) ?? "")) {
+      byId.set(p.id, p.amountPaise === 29_900 && p.feeType.trim().toLowerCase() === "other" ? { ...p, feeType: "Trial" } : p);
+    }
+  }
+  return [...byId.values()].sort((a, b) => (a.paidDate < b.paidDate ? 1 : a.paidDate > b.paidDate ? -1 : 0));
+}
+
 // ── 5. Daily jobs (IST): 16:30 balance check, 22:00 evening close + summary ──
 
 export async function balanceCheck() {
@@ -424,6 +456,25 @@ export function summaryText(s: Awaited<ReturnType<typeof summary>>, site = proce
 }
 
 /**
+ * When calling opens (AI_CATCH_UP_NIGHT=true; client's day test, 6 Dec 2026): the new leads that came in since midnight
+ * IST while it was closed get their AI call now. The usual checks run again, so a lead a rep took meanwhile is left alone.
+ */
+export async function catchUpNight(now = new Date()) {
+  const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const { rows } = await pool.query(
+    `UPDATE leads SET ai_status = NULL, ai_skip_reason = NULL
+     WHERE ai_status = 'skipped' AND ai_skip_reason IN ('outside_window', 'not_allowlisted')
+       AND created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Kolkata') RETURNING id`, [day]);
+  const results: Record<string, number> = {};
+  for (const r of rows) {
+    const q = await maybeQueueAiCall(r.id, now).catch((e) => { console.error(`[ai] catch-up ${r.id}: ${(e as Error).message}`); return "error"; });
+    results[q] = (results[q] ?? 0) + 1;
+  }
+  console.log(`[ai] catch-up at ${aiConfig().start}: ${JSON.stringify(results)}`);
+  return results;
+}
+
+/**
  * Once a minute inside the API (production): each job once a day at its IST time, or as soon after as the API is up.
  * The day each job last ran is kept in the database, so a restart doesn't run it twice.
  */
@@ -442,6 +493,7 @@ export function startAiJobs() {
     const now = new Date();
     if (!aiConfig().enabled) return;
     void at("balance", "16:30", now, () => balanceCheck()).catch(() => {});
+    if (process.env.AI_CATCH_UP_NIGHT === "true") void at("catchup", aiConfig().start, now, () => catchUpNight(now)).catch(() => {});
     void at("close", "22:00", now, async () => {
       const r = await eveningClose(now);
       const to = alertTo();
