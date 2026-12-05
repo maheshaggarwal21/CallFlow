@@ -83,6 +83,9 @@ export type LeadRow = {
   /** what the after-5pm AI did (client, 1 Dec 2026): queued = OmniDim has it; null = never sent to it */
   ai_status?: string | null;
 };
+/** OmniDim (the after-5pm AI) holds this lead until its call is done: shown as the representative meanwhile */
+export const aiHolding = (l: Pick<LeadRow, "ai_status" | "locked_by_name">) => l.ai_status === "queued" && l.locked_by_name?.toLowerCase() === "omnidim";
+
 export type QueueResponse = {
   server_now: string;
   counts: Record<string, number>;

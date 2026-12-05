@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import useSWR from "swr";
 import { R } from "@/components/report/kit";
 import { API_BASE, api, fetcher } from "@/lib/api";
-import { amountInput, leadAmount, MIN_NOTE, fillTemplate, groupPhone, openWati, type Code, type CodeMeta, type CrmConfig, type LeadDetail, type WatiTemplates } from "@/lib/crm";
+import { aiHolding, amountInput, leadAmount, MIN_NOTE, fillTemplate, groupPhone, openWati, type Code, type CodeMeta, type CrmConfig, type LeadDetail, type WatiTemplates } from "@/lib/crm";
 import { useCrmCodes } from "@/hooks/useCrmCodes";
 import { useAuth } from "@/hooks/useAuth";
 import { useCrmMe } from "@/hooks/useCrmMe";
@@ -417,7 +417,9 @@ function LeadForm({ d, cfg, presetCode, readOnly, onSaved, onReload }: {
     for (const e of d.timeline) if (e.type === "interaction" && e.kind === "call_outcome" && e.employee_id) return e.employee_id;
     return null;
   }, [d.timeline]);
-  const [repId, setRepId] = useState<string>(l.assigned_to ?? lastRep ?? meId ?? "");
+  // while OmniDim holds the lead it shows as the representative (client, 5 Dec 2026)
+  const aiRep = aiHolding(l) ? cfg.reps.find((r) => r.name.toLowerCase() === "omnidim")?.id : undefined;
+  const [repId, setRepId] = useState<string>(l.assigned_to ?? aiRep ?? lastRep ?? meId ?? "");
   const [guitar, setGuitar] = useState(l.has_guitar == null ? "" : l.has_guitar ? "Yes" : "No");
   const [code, setCode] = useState<Code | "">("");
   // the follow-up the lead already has (still ahead) is filled in, so saving a status never wipes it unseen

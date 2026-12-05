@@ -184,7 +184,7 @@ export async function leadDetail(leadId: string) {
             l.amount, l.has_guitar, l.preferred_class_time, l.tags, l.version, l.created_at, l.updated_at, l.locked_until,
             (1 + (SELECT COUNT(*) FROM lead_interactions ri WHERE ri.lead_id = l.id AND ri.kind = 'reenquiry'))::int AS times_seen,
             l.locked_by, k.name AS locked_by_name, cb.name AS callback_set_by_name, u.name AS updated_by_name,
-            l.assigned_to, a.name AS assigned_to_name
+            l.assigned_to, a.name AS assigned_to_name, l.ai_status
      FROM leads l
      LEFT JOIN employees k ON k.id = l.locked_by AND l.locked_until > NOW()
      LEFT JOIN employees cb ON cb.id = l.callback_set_by

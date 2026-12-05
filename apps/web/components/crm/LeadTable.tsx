@@ -7,7 +7,7 @@ import { createContext, useContext, useState, type CSSProperties, type MouseEven
 import useSWR from "swr";
 import { fetcher } from "@/lib/api";
 import { R } from "@/components/report/kit";
-import { amountInput, leadAmount, DUE_WINDOW_MS, groupPhone, openWati, NEW_CODE, type CodeMeta, type LeadRow, type WatiTemplates } from "@/lib/crm";
+import { aiHolding, amountInput, leadAmount, DUE_WINDOW_MS, groupPhone, openWati, NEW_CODE, type CodeMeta, type LeadRow, type WatiTemplates } from "@/lib/crm";
 import { WatiIcon, WhatsAppIcon } from "@/components/ui/WABtn";
 import { CodeChip, Tag, tdStyle, thStyle } from "./kit";
 import { Icon } from "./icons";
@@ -150,7 +150,7 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                       padding: "0 5px", fontSize: 11, fontWeight: 700, lineHeight: "16px" }}>{p.name.split(" ")[0]}</span>)}
                     {newSince !== undefined && new Date(l.created_at).getTime() > newSince && <Tag tone="ok" title="Arrived while this page was open">new</Tag>}
                     {l.tags?.includes("re-enquired") && <Tag tone="gold">re-enquired</Tag>}
-                    {l.locked_by_name && l.locked_by !== meId && (l.ai_status === "queued" && l.locked_by_name.toLowerCase() === "omnidim"
+                    {l.locked_by_name && l.locked_by !== meId && (aiHolding(l)
                       ? <Tag tone="gold" title="OmniDim (the AI) is handling this lead after 5 pm; it comes back to the reps when it is done">🤖 OmniDim handling</Tag>
                       : <Tag title={`${l.locked_by_name} has this lead open`}>🔒 {l.locked_by_name.split(" ")[0]}</Tag>)}
                     {l.ai_status && !["queued", "skipped"].includes(l.ai_status) && <Tag title={`OmniDim AI call: ${AI_LABEL[l.ai_status] ?? l.ai_status}. Details in the lead's history.`}>🤖 AI</Tag>}
@@ -159,7 +159,8 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                 {/* the "times in the database" badge is on the lead form only (client, 17 Nov 2026) */}
                 <td style={td({ fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" })}>{groupPhone(l.phone10)}</td>
                 <td className={edit ? "crm-edit" : undefined} style={td({ fontSize: 12.5, overflowWrap: "anywhere" })} onClick={edit && stop}>
-                  {l.assigned_to_name ? <span style={repColor ? { color: repColor, fontWeight: 700 } : undefined}>{l.assigned_to_name}</span> : <span style={{ color: "#c2b39c" }}>—</span>}
+                  {l.assigned_to_name ? <span style={repColor ? { color: repColor, fontWeight: 700 } : undefined}>{l.assigned_to_name}</span>
+                    : aiHolding(l) ? <span title="OmniDim (the AI) is calling this lead">🤖 OmniDim</span> : <span style={{ color: "#c2b39c" }}>—</span>}
                   {edit && <select aria-label={`Assigned to for ${l.name}`} value={l.assigned_to ?? ""} style={OVERLAY}
                     onChange={(e) => edit.patch(l, { assigned_to: e.target.value || null })}>
                     <option value="">— Not assigned —</option>
