@@ -123,7 +123,7 @@ export async function maybeQueueAiCall(leadId: string, now = new Date(), backoff
     to_number: `+91${l.phone10}`,
     // call_type tells the agent which flow to use: "followup" calls are placed by scripts/aiFollowUp.ts (6 Dec 2026)
     custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no", call_type: "new",
-      human_available: humanAvailable(now) },
+      human_available: humanAvailable(now), opening: OPENING.new },
     metadata: { lead_id: l.id, lead_code: l.lead_code },
   };
   let lastErr = "";
@@ -535,6 +535,11 @@ export async function catchUpNight(now = new Date()) {
 // ── Follow-up: the ₹299 link was sent, no payment yet (client, 6 Dec 2026) ──
 // The agent's "FOLLOW-UP CALL" prompt section takes over when call_type is "followup".
 export const FOLLOW_UP_NOTE = "Queued for an OmniDim follow-up call (payment pending)";
+// The welcome message is fixed text with {{opening}} in it, so a follow-up says why we call in its very first line (6 Dec 2026)
+export const OPENING = {
+  new: "आपने guitar classes के लिए हमारा form भरा था, उसी के बारे में call किया है।",
+  followup: (lastCall: string) => `आपसे ${lastCall} हमारी बात हुई थी, उसी के बारे में call किया है।`,
+};
 
 // ── A customer who wants a person (client, 6 Dec 2026) ──
 // The agent transfers live to the team's number while someone answers it; otherwise it promises a call back.
@@ -550,7 +555,7 @@ export async function queueFollowUp(l: FollowUpLead, lastCall: string, slot: str
   const { line_id } = await addContact({
     to_number: `+91${l.phone10}`,
     custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar ? "yes" : "no", call_type: "followup", last_call: lastCall, slot,
-      human_available: humanAvailable(new Date()) },
+      human_available: humanAvailable(new Date()), opening: OPENING.followup(lastCall) },
     metadata: { lead_id: l.id, lead_code: l.lead_code },
   });
   await note(l.id, "system", FOLLOW_UP_NOTE, { source: "omnidim", line_id, last_call: lastCall, slot }, (await omniUser()).id);
