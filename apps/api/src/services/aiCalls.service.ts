@@ -119,7 +119,8 @@ export async function maybeQueueAiCall(leadId: string, now = new Date(), backoff
 
   const contact = {
     to_number: `+91${l.phone10}`,
-    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no" },
+    // call_type tells the agent which flow to use: "followup" calls are placed by scripts/aiFollowUp.ts (6 Dec 2026)
+    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no", call_type: "new" },
     metadata: { lead_id: l.id, lead_code: l.lead_code },
   };
   let lastErr = "";
