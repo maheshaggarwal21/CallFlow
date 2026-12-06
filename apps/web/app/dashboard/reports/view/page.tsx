@@ -27,13 +27,15 @@ const CSS = `
   .rv-g2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
   .rv-gp{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .rv-g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .rv-g5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+  @media (max-width:1400px){.rv-g5{grid-template-columns:repeat(3,minmax(0,1fr))}}
   .rv-row:hover{background:${R.soft}}
   .rv-ins b{color:${R.gold}}
   @media (min-width:1700px){.rv{grid-template-columns:220px minmax(0,1fr);align-items:start}.rv-rail{position:sticky;top:16px}
     .rv-nav{display:grid;gap:2px}.rv-nav button,.rv-nav select{width:100%;max-width:none!important}}
   @media (max-width:1100px){.rv-hl-list{columns:1}}
-  @media (max-width:900px){.rv-g2,.rv-gp,.rv-g4,.rv-hl{grid-template-columns:1fr 1fr}.rv-g2>*,.rv-hl>*{grid-column:span 2}}
-  @media (max-width:600px){.rv-g2,.rv-gp,.rv-g4,.rv-hl{grid-template-columns:1fr}.rv-g2>*,.rv-hl>*{grid-column:auto}}
+  @media (max-width:900px){.rv-g2,.rv-gp,.rv-g4,.rv-g5,.rv-hl{grid-template-columns:1fr 1fr}.rv-g2>*,.rv-hl>*{grid-column:span 2}}
+  @media (max-width:600px){.rv-g2,.rv-gp,.rv-g4,.rv-g5,.rv-hl{grid-template-columns:1fr}.rv-g2>*,.rv-hl>*{grid-column:auto}}
 `;
 
 const sectionBtn = (on: boolean): CSSProperties => ({
@@ -131,7 +133,7 @@ export default function ReportViewPage() {
             <main style={{ minWidth: 0, display: "grid", gap: 14 }}>
               {person ? <PersonPage p={person} data={data} solo={people.length === 1} />
                 : current === "team" ? <TeamPage data={data} open={setSection} />
-                : <OverviewPage data={data} open={setSection} />}
+                : <OverviewPage data={data} open={setSection} params={params} />}
             </main>
           </div>
         )}
@@ -149,14 +151,18 @@ function Head({ eyebrow, title, right }: { eyebrow: string; title: ReactNode; ri
   );
 }
 
-function OverviewPage({ data, open }: { data: ReportData; open: (s: string) => void }) {
+type Trials = { connected: boolean; count: number; by: { name: string; n: number }[] };
+
+function OverviewPage({ data, open, params }: { data: ReportData; open: (s: string) => void; params: string }) {
+  // ₹299 trial payments on the school site in the same period (client, 6 Dec 2026)
+  const { data: trials, error: trialsError } = useSWR<Trials>(`/reports/trials?${params}`, fetcher);
   const t = data.team;
   if (!t.calls) return <Panel title="No calls were recorded in this period"><p style={{ margin: 0, color: R.mute }}>Pick another period above.</p></Panel>;
   const top = data.people.find((p) => p.code === data.top);
   const mix = MIX.map(([label, idx], i) => ({ label, value: idx.reduce((a, j) => a + t.b[j], 0), color: R.mix[i] }));
   return (
     <>
-      <div className="rv-g4">
+      <div className="rv-g5">
         <div style={{ ...tile("linear-gradient(150deg,#3b2a1e,#5a4231)"), display: "block" }}>
           <div style={tl}>Total calls</div><div style={tv}>{t.calls}</div>
           <div style={{ display: "flex", gap: 2, height: 8, borderRadius: 4, overflow: "hidden", marginTop: 6 }} title={`${t.inb} inbound · ${t.out} outbound`}>
@@ -169,6 +175,10 @@ function OverviewPage({ data, open }: { data: ReportData; open: (s: string) => v
           <Ring frac={t.out ? t.invalid / t.out : 0} size={66} color="#fff" track="rgba(255,255,255,.25)" ink="#fff" label={pct(t.invalid / t.out)} /></div>
         <div style={tile("#8c5a3c")}><div><div style={tl}>Active staff</div><div style={tv}>{data.people.length}/{data.people.length + data.idle.length}</div>
           <div style={ts}>{data.idle.length ? `No calls: ${data.idle.join(", ")}` : "Everyone made calls"}</div></div></div>
+        <div style={tile(R.good)}><div style={{ minWidth: 0 }}><div style={tl}>Trial joined</div>
+          <div style={tv}>{trialsError || trials?.connected === false ? "—" : trials ? trials.count : "…"}</div>
+          <div style={ts}>{trialsError ? "Couldn't read payments" : trials?.connected === false ? "Payments not connected" : !trials ? "Reading payments…"
+            : trials.count ? trials.by.map((b) => `${b.name} ${b.n}`).join(" · ") : "No ₹299 trials paid"}</div></div></div>
       </div>
       <section className="rv-hl" style={{ background: "linear-gradient(160deg,#3b2a1e,#5a4231 75%,#6f4f35)", color: "#fff", borderRadius: 14, padding: 16 }}>
         <button onClick={() => top && open(top.code)} disabled={!top}

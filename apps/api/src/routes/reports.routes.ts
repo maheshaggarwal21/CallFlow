@@ -6,6 +6,8 @@ import { requirePermission } from "../middleware/requirePermission";
 import { resolveRange } from "../lib/dateRange";
 import { rangeLabel, reportWindow } from "../lib/reportSchedule";
 import { htmlToPdf, reportData, reportHtml, type PdfInput } from "../lib/reportPdf";
+import { aiFeeType, repPayments } from "../services/aiCalls.service";
+import { PaymentsError, paymentsConfigured } from "../services/payments.service";
 import {
   buildEmployeeReport,
   employeesStats,
@@ -148,6 +150,29 @@ router.get("/data", async (req, res) => {
   if (input === "bad-id") return res.status(400).json(badId);
   if (!input) return res.status(404).json(notFound);
   res.json(reportData(input));
+});
+
+/**
+ * "Trial joined" card (client, 6 Dec 2026): ₹299 trial payments on the school site in the period, per person
+ * (OmniDim's customers filed under the Super Admin count for OmniDim, as everywhere else).
+ */
+router.get("/trials", async (req, res) => {
+  if (!paymentsConfigured()) return res.json({ connected: false, count: 0, by: [] });
+  const { start, end } = reportPeriod(req.query);
+  const day = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const from = start.getTime() === 0 ? "" : day(start), to = day(new Date(end.getTime() - 1));
+  const { rows: people } = await pool.query<{ id: string; name: string }>("SELECT id, name FROM employees WHERE status = 'active'");
+  const seen = new Set<string>(), by = new Map<string, number>();
+  for (const e of people) {
+    let list;
+    try { list = await repPayments(e.id, from, to); } catch (err) { if (err instanceof PaymentsError) continue; throw err; }
+    for (const p of list) {
+      if (seen.has(p.id) || aiFeeType(p).trim().toLowerCase() !== "trial") continue;
+      seen.add(p.id);
+      by.set(e.name, (by.get(e.name) ?? 0) + 1);
+    }
+  }
+  res.json({ connected: true, count: seen.size, by: [...by].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) });
 });
 
 /** The designed report as HTML, or `format=pdf` to download the same PDF the emails attach. */
