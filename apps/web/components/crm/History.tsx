@@ -40,7 +40,12 @@ function Player({ call }: { call: CallInfo }) {
   const [t, setT] = useState(0);
   const [d, setD] = useState(call.duration_secs);
   const [rate, setRate] = useState(1);
-  const url = audioUrlFor(asCall(call), mp3 ? "mp3" : effectiveFormat(asCall(call), "auto"));
+  // the drawer refetches every 30 s and each fetch signs a new link: swapping src mid-play reloads the audio and
+  // throws away the seek (6 Dec 2026), so a new link is only taken while nothing has been played yet
+  // shortcut: a link kept past its 15 minutes fails on the next unbuffered seek, reopen the lead if that matters
+  const fresh = audioUrlFor(asCall(call), mp3 ? "mp3" : effectiveFormat(asCall(call), "auto"));
+  const [url, setUrl] = useState(fresh);
+  useEffect(() => { const a = audio.current; if (!a || (a.paused && a.currentTime === 0)) setUrl(fresh); }, [fresh]);
   const bars = useMemo(() => {
     let h = 0;
     for (const ch of call.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
