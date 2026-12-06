@@ -10,7 +10,7 @@
 import pool from "../db/pool";
 import { phone10 } from "../lib/crm/phone";
 import { DEFAULT_RETRY, nextState, type RetryRules } from "../lib/crm/rules";
-import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, realValue, spokenSlot, spokenWhen, toolResult, type AiOutcome } from "../lib/ai/rules";
+import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, realValue, spokenSlot, spokenWhen, toolResult, wantsHuman, type AiOutcome } from "../lib/ai/rules";
 import { getCodes, getSetting } from "./crm.service";
 import { addContact, cancelRetries, getBalance, omnidimMock } from "./omnidim.service";
 import { sendTemplate } from "./wati.service";
@@ -122,7 +122,8 @@ export async function maybeQueueAiCall(leadId: string, now = new Date(), backoff
   const contact = {
     to_number: `+91${l.phone10}`,
     // call_type tells the agent which flow to use: "followup" calls are placed by scripts/aiFollowUp.ts (6 Dec 2026)
-    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no", call_type: "new" },
+    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no", call_type: "new",
+      human_available: humanAvailable(now) },
     metadata: { lead_id: l.id, lead_code: l.lead_code },
   };
   let lastErr = "";
@@ -326,6 +327,14 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
     { omnidim: { call_id: callId, status: p.call_status, duration_secs: secs, recording_url: rec, whatsapp_tool: tool, outcome, attempt,
       lead_interest: rep.extracted_variables?.lead_interest ?? null, follow_up_time: rep.extracted_variables?.follow_up_time ?? null } }, me.id, callRow);
 
+  // Asked for a person: due for any rep now (or 9:30 next morning), taken off OmniDim, even on a follow-up call
+  if (wantsHuman(p)) {
+    const open = inWindow(now, HUMAN_HOURS.start, HUMAN_HOURS.end);
+    await setCode(leadId, c.codes.follow_up, open ? now : nextMorning(now, HUMAN_HOURS.start),
+      `Customer asked to talk to a person, not the AI${open ? " (transferred to the team's number)" : ""}. Call them${open ? " now" : " this morning"}.`);
+    await pool.query("UPDATE leads SET ai_status = 'follow_up', assigned_to = CASE WHEN assigned_to = $2 THEN NULL ELSE assigned_to END WHERE id = $1", [leadId, me.id]);
+    return "wants_human";
+  }
   // Only a lead OmniDim still holds gets a result; one already handed to the reps keeps what they did
   if (l.ai_status !== "queued") return `recorded (lead already ${l.ai_status})`;
   if (outcome === "retrying" || outcome === "pending") return outcome;
@@ -527,11 +536,19 @@ export async function catchUpNight(now = new Date()) {
 // The agent's "FOLLOW-UP CALL" prompt section takes over when call_type is "followup".
 export const FOLLOW_UP_NOTE = "Queued for an OmniDim follow-up call (payment pending)";
 
+// ── A customer who wants a person (client, 6 Dec 2026) ──
+// The agent transfers live to the team's number while someone answers it; otherwise it promises a call back.
+// shortcut: hours fixed here (the team answers 9:30 am–10 pm; 15 min kept for OmniDim's queue), move to the AI panel if they change
+export const HUMAN_HOURS = { start: "09:30", end: "22:00" };
+const humanAvailable = (at: Date) => (inWindow(at, HUMAN_HOURS.start, shiftTime(HUMAN_HOURS.end, -15)) ? "yes" : "no");
+
+
 type FollowUpLead = { id: string; lead_code: string; name: string | null; phone10: string; has_guitar: boolean | null };
 export async function queueFollowUp(l: FollowUpLead, lastCall: string, slot: string): Promise<string> {
   const { line_id } = await addContact({
     to_number: `+91${l.phone10}`,
-    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar ? "yes" : "no", call_type: "followup", last_call: lastCall, slot },
+    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar ? "yes" : "no", call_type: "followup", last_call: lastCall, slot,
+      human_available: humanAvailable(new Date()) },
     metadata: { lead_id: l.id, lead_code: l.lead_code },
   });
   await note(l.id, "system", FOLLOW_UP_NOTE, { source: "omnidim", line_id, last_call: lastCall, slot }, (await omniUser()).id);

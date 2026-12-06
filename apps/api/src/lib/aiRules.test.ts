@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, pickTarget, spokenSlot, spokenWhen, toolResult } from "./ai/rules";
+import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, pickTarget, spokenSlot, spokenWhen, toolResult, wantsHuman } from "./ai/rules";
 
 // IST = UTC + 5:30; these hold whatever TZ the process runs in (run with TZ=UTC and TZ=America/Los_Angeles)
 const ist = (hhmm: string, day = "2026-12-01") => new Date(`${day}T${hhmm}:00+05:30`);
@@ -82,4 +82,13 @@ test("follow-up wording: when we spoke and the slot, in IST", () => {
   assert.equal(spokenSlot("9:00 pm - 10:00 pm"), "रात 9-10 बजे"); // the form's own format
   assert.equal(spokenSlot("10:00 am – 11:00 am"), "सुबह 10-11 बजे");
   assert.equal(spokenSlot(null), "आपके चुने हुए time");
+});
+
+test("a customer who asked for a person", () => {
+  const said = (llm: string, user = "") => wantsHuman({ call_report: { full_conversation: `User: ${user}\nLLM: ${llm}` } });
+  assert.equal(said("जी बिल्कुल, मैं आपको अभी हमारी team से connect करती हूँ, कृपया line पर बने रहिए।"), true);
+  assert.equal(said("हमारे senior counsellor आपको सुबह 9:30 बजे के बाद ख़ुद call करेंगे।"), true);
+  assert.equal(said("ये classes Zoom पर होती हैं।", "मुझे team से connect करो"), false); // only the agent's own line counts
+  assert.equal(wantsHuman({ hangup_reason: "Call transferred" }), true);
+  assert.equal(wantsHuman({}), false);
 });

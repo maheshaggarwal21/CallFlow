@@ -107,3 +107,8 @@ export function spokenSlot(slot: string | null | undefined): string {
   if (!m) return slot?.trim() || "आपके चुने हुए time";
   return `${partOfDay((+m[1] % 12) + (m[2].toLowerCase() === "pm" ? 12 : 0))} ${m[1]}-${m[3]} बजे`;
 }
+
+/** The agent said its transfer or call-back line (the prompt's HUMAN HANDOVER section), or OmniDim transferred (6 Dec 2026). */
+export const wantsHuman = (p: { hangup_reason?: unknown; call_report?: { full_conversation?: string | null } | null }) =>
+  /transfer/i.test(String(p.hangup_reason ?? "")) ||
+  String(p.call_report?.full_conversation ?? "").split("\n").some((l) => l.startsWith("LLM:") && /(team|टीम) से connect|senior counsellor|सीनियर काउंसलर/i.test(l));
