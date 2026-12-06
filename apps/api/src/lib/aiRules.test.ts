@@ -89,6 +89,9 @@ test("a customer who asked for a person", () => {
   assert.equal(said("जी बिल्कुल, मैं आपको अभी हमारी team से connect करती हूँ, कृपया line पर बने रहिए।"), true);
   assert.equal(said("हमारे senior counsellor आपको सुबह 9:30 बजे के बाद ख़ुद call करेंगे।"), true);
   assert.equal(said("ये classes Zoom पर होती हैं।", "मुझे team से connect करो"), false); // only the agent's own line counts
+  assert.equal(said("जी, मैंने आपकी request हमारी team को forward कर दी है, वो आपको जल्दी call करके confirm करेंगे।"), true);
+  assert.equal(said("Sure, I have forwarded your request to our team, they will call you back to confirm."), true);
+  assert.equal(said("Of course, I am connecting you to our team now, please stay on the line."), true);
   assert.equal(wantsHuman({ hangup_reason: "Call transferred" }), true);
   assert.equal(wantsHuman({}), false);
 });

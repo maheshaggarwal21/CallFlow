@@ -331,7 +331,7 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
   if (wantsHuman(p)) {
     const open = inWindow(now, HUMAN_HOURS.start, HUMAN_HOURS.end);
     await setCode(leadId, c.codes.follow_up, open ? now : nextMorning(now, HUMAN_HOURS.start),
-      `Customer asked to talk to a person, not the AI${open ? " (transferred to the team's number)" : ""}. Call them${open ? " now" : " this morning"}.`);
+      `Customer asked for the team (a person, or a request only the team can decide${ev0(p)}). Call them${open ? " now" : " this morning"}.`);
     await pool.query("UPDATE leads SET ai_status = 'follow_up', assigned_to = CASE WHEN assigned_to = $2 THEN NULL ELSE assigned_to END WHERE id = $1", [leadId, me.id]);
     return "wants_human";
   }
@@ -540,6 +540,8 @@ export const FOLLOW_UP_NOTE = "Queued for an OmniDim follow-up call (payment pen
 // The agent transfers live to the team's number while someone answers it; otherwise it promises a call back.
 // shortcut: hours fixed here (the team answers 9:30 am–10 pm; 15 min kept for OmniDim's queue), move to the AI panel if they change
 export const HUMAN_HOURS = { start: "09:30", end: "22:00" };
+// what they wanted, from OmniDim's summary, so the rep knows before dialling
+const ev0 = (p: any) => (p.call_report?.summary ? `: ${String(p.call_report.summary).slice(0, 300)}` : "");
 const humanAvailable = (at: Date) => (inWindow(at, HUMAN_HOURS.start, shiftTime(HUMAN_HOURS.end, -15)) ? "yes" : "no");
 
 
