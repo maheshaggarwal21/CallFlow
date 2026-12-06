@@ -559,7 +559,7 @@ export async function queueFollowUp(l: FollowUpLead, lastCall: string, slot: str
 
 /**
  * Runs after each payment check (every 10 min): one follow-up call per lead the AI sent the link to 3+ hours ago
- * (within 3 days) that still hasn't paid, is still OmniDim's (no rep assigned or has saved a call since) and is in
+ * (within 3 days) that still hasn't paid, is still OmniDim's (assigned to it, no rep call saved since) and is in
  * a "call back" status. Never twice for a lead. Inside the calling hours only.
  */
 export async function followUps(now = new Date()): Promise<number> {
@@ -575,7 +575,8 @@ export async function followUps(now = new Date()): Promise<number> {
      JOIN LATERAL (SELECT max(i.created_at) AS at FROM lead_interactions i
                    WHERE i.lead_id = l.id AND i.kind = 'ai_call' AND i.meta->'omnidim'->>'whatsapp_tool' = 'sent') s ON TRUE
      WHERE s.at BETWEEN $1::timestamptz - INTERVAL '3 days' AND $1::timestamptz - INTERVAL '3 hours'
-       AND l.current_code = ANY($3) AND (l.assigned_to IS NULL OR l.assigned_to = $2)
+       -- still OmniDim's: a lead handed to the reps (asked for a person, no answer, a rep took it) is theirs to chase
+       AND l.current_code = ANY($3) AND l.assigned_to = $2
        AND NOT EXISTS (SELECT 1 FROM lead_interactions r WHERE r.lead_id = l.id AND r.kind = 'call_outcome' AND r.employee_id <> $2 AND r.created_at > s.at)
        AND NOT EXISTS (SELECT 1 FROM lead_interactions f WHERE f.lead_id = l.id AND f.kind = 'system' AND f.note = $4)
      ORDER BY s.at LIMIT 10`, [now, me.id, callback, FOLLOW_UP_NOTE]);
@@ -585,7 +586,7 @@ export async function followUps(now = new Date()): Promise<number> {
     // reserved like a first call, so a rep opening it at the same moment wins cleanly
     const { rowCount } = await pool.query(
       `UPDATE leads SET locked_by = $2, locked_until = $3::timestamptz + INTERVAL '1 hour'
-       WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2) AND (locked_by IS NULL OR locked_by = $2 OR locked_until < $3)`, [l.id, me.id, now]);
+       WHERE id = $1 AND assigned_to = $2 AND (locked_by IS NULL OR locked_by = $2 OR locked_until < $3)`, [l.id, me.id, now]);
     if (!rowCount) continue;
     try {
       await queueFollowUp(l, spokenWhen(l.sent_at, now), spokenSlot(l.preferred_class_time));
