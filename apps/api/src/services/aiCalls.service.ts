@@ -23,7 +23,9 @@ import { paymentsFor, PaymentsError, type Payment } from "./payments.service";
  * and for anything not saved, the server's .env decides. Read again at most every 30 s (loadAiSettings).
  */
 export type AiSaved = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[];
-  template: string; params: string[]; whatsapp: boolean; catch_up: boolean; catch_up_from: string };
+  template: string; params: string[]; whatsapp: boolean; catch_up: boolean; catch_up_from: string;
+  // shortcut: no switch on the panel yet, set it in crm_settings ('ai' -> followup) until the client wants one
+  followup?: boolean };
 let saved: Partial<AiSaved> = {};
 let savedAt = 0;
 export async function loadAiSettings(force = false) {
@@ -544,7 +546,7 @@ export async function queueFollowUp(l: FollowUpLead, lastCall: string, slot: str
 export async function followUps(now = new Date()): Promise<number> {
   await loadAiSettings();
   const c = aiConfig();
-  if (!c.enabled || !inWindow(now, c.start, c.end)) return 0;
+  if (!c.enabled || saved.followup === false || !inWindow(now, c.start, c.end)) return 0;
   const codes = await getCodes();
   const callback = Object.keys(codes).filter((k) => codes[k].role === "callback");
   const me = await omniUser();

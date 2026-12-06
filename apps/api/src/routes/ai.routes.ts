@@ -99,7 +99,7 @@ router.put("/settings", requireAuth, requireOwner, async (req, res) => {
   const value: AiSaved = { ...v, test_numbers: numbers, params: params ?? ["1"] };
   await pool.query(
     `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ('ai', $1, $2, NOW())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+     ON CONFLICT (key) DO UPDATE SET value = crm_settings.value || EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
     [JSON.stringify(value), req.user!.sub]);
   await loadAiSettings(true);
   // every save, so a failed one is fixed by saving again
