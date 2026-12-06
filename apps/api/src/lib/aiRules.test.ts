@@ -92,6 +92,8 @@ test("a customer who asked for a person", () => {
   assert.equal(said("जी, मैंने आपकी request हमारी team को forward कर दी है, वो आपको जल्दी call करके confirm करेंगे।"), true);
   assert.equal(said("Sure, I have forwarded your request to our team, they will call you back to confirm."), true);
   assert.equal(said("Of course, I am connecting you to our team now, please stay on the line."), true);
+  assert.equal(said("इसके बारे में आपको हमारी management team बताएगी। मैं आपकी call उन्हें forward कर रही हूँ, आप please line पर बने रहिए।"), true);
+  assert.equal(said("Our management team will tell you about that. I am forwarding your call to our management team, please stay on the line."), true);
   assert.equal(wantsHuman({ hangup_reason: "Call transferred" }), true);
   assert.equal(wantsHuman({}), false);
 });

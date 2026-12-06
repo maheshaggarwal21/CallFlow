@@ -109,7 +109,7 @@ export function spokenSlot(slot: string | null | undefined): string {
 }
 
 // the agent's own handover lines (prompt section HUMAN HANDOVER), in Hindi or as it says them in an English call
-const HANDOVER = /(team|टीम) से connect|(team|टीम) को forward|senior counsellor|सीनियर काउंसलर|connect(ing)? you (to|with) (our|the) team|forward(ed)? (your request|this|it) to (our|the) team/i;
+const HANDOVER = /(team|टीम) से connect|(team|टीम) को forward|call उन्हें forward|management team बताएगी|senior counsellor|सीनियर काउंसलर|connect(ing)? you (to|with) (our|the) (management )?team|forward(ed|ing)? (your (call|request|question)|this|it) to (our|the) (management )?team/i;
 /** Asked for a person or for something only the team can decide (client, 6 Dec 2026), or OmniDim transferred. */
 export const wantsHuman = (p: { hangup_reason?: unknown; call_report?: { full_conversation?: string | null } | null }) =>
   /transfer/i.test(String(p.hangup_reason ?? "")) ||
