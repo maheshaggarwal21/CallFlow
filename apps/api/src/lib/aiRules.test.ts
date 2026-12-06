@@ -73,13 +73,13 @@ test("what the WhatsApp tool did", () => {
 });
 
 test("follow-up wording: when we spoke and the slot, in IST", () => {
-  assert.equal(spokenWhen(ist("12:56", "2026-12-06"), ist("17:20", "2026-12-06")), "aaj dopahar 12-1 baje ke around");
-  assert.equal(spokenWhen(ist("17:40", "2026-12-05"), ist("10:00", "2026-12-06")), "kal shaam 5-6 baje ke around");
-  assert.equal(spokenWhen(ist("06:38", "2026-12-06"), ist("09:38", "2026-12-06")), "aaj subah 6-7 baje ke around");
-  assert.equal(spokenSlot("9pm–10pm"), "raat 9-10 baje");
-  assert.equal(spokenSlot("6am-7am"), "subah 6-7 baje");
-  assert.equal(spokenSlot("12pm–1pm"), "dopahar 12-1 baje");
-  assert.equal(spokenSlot("9:00 pm - 10:00 pm"), "raat 9-10 baje"); // the form's own format
-  assert.equal(spokenSlot("10:00 am – 11:00 am"), "subah 10-11 baje");
-  assert.equal(spokenSlot(null), "aapke chune hue time");
+  assert.equal(spokenWhen(ist("12:56", "2026-12-06"), ist("17:20", "2026-12-06")), "आज दोपहर 12-1 बजे के around");
+  assert.equal(spokenWhen(ist("17:40", "2026-12-05"), ist("10:00", "2026-12-06")), "कल शाम 5-6 बजे के around");
+  assert.equal(spokenWhen(ist("06:38", "2026-12-06"), ist("09:38", "2026-12-06")), "आज सुबह 6-7 बजे के around");
+  assert.equal(spokenSlot("9pm–10pm"), "रात 9-10 बजे");
+  assert.equal(spokenSlot("6am-7am"), "सुबह 6-7 बजे");
+  assert.equal(spokenSlot("12pm–1pm"), "दोपहर 12-1 बजे");
+  assert.equal(spokenSlot("9:00 pm - 10:00 pm"), "रात 9-10 बजे"); // the form's own format
+  assert.equal(spokenSlot("10:00 am – 11:00 am"), "सुबह 10-11 बजे");
+  assert.equal(spokenSlot(null), "आपके चुने हुए time");
 });

@@ -91,18 +91,19 @@ export function toolResult(p: { call_report?: { tool_calls?: { name?: string; st
 }
 
 // ── Follow-up call wording (client, 6 Dec 2026): times the agent says aloud, in Hinglish, IST ──
-const partOfDay = (h: number) => (h < 5 ? "raat" : h < 12 ? "subah" : h < 16 ? "dopahar" : h < 19 ? "shaam" : "raat");
+// in Devanagari: the agent's voice reads Hindi in Roman letters as English (6 Dec 2026)
+const partOfDay = (h: number) => (h < 5 ? "रात" : h < 12 ? "सुबह" : h < 16 ? "दोपहर" : h < 19 ? "शाम" : "रात");
 const h12 = (h: number) => h % 12 || 12;
-/** When we spoke: "aaj dopahar 12-1 baje ke around", "kal shaam 5-6 baje ke around". */
+/** When we spoke: "आज दोपहर 12-1 बजे के around", "कल शाम 5-6 बजे के around". */
 export function spokenWhen(at: Date, now: Date): string {
   const a = new Date(at.getTime() + 330 * 60_000), n = new Date(now.getTime() + 330 * 60_000);
   const days = Math.round((Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()) - Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate())) / 86_400_000);
   const h = a.getUTCHours();
-  return `${days <= 0 ? "aaj" : days === 1 ? "kal" : `${days} din pehle`} ${partOfDay(h)} ${h12(h)}-${h12(h + 1)} baje ke around`;
+  return `${days <= 0 ? "आज" : days === 1 ? "कल" : `${days} दिन पहले`} ${partOfDay(h)} ${h12(h)}-${h12(h + 1)} बजे के around`;
 }
-/** The lead's class slot as the form gives it ("9pm–10pm") said aloud: "raat 9-10 baje". */
+/** The lead's class slot as the form gives it ("9pm–10pm") said aloud: "रात 9-10 बजे". */
 export function spokenSlot(slot: string | null | undefined): string {
   const m = /(\d{1,2})(?::\d\d)?\s*(am|pm)\s*[–—-]\s*(\d{1,2})(?::\d\d)?\s*(am|pm)/i.exec(slot ?? "");
-  if (!m) return slot?.trim() || "aapke chune hue time";
-  return `${partOfDay((+m[1] % 12) + (m[2].toLowerCase() === "pm" ? 12 : 0))} ${m[1]}-${m[3]} baje`;
+  if (!m) return slot?.trim() || "आपके चुने हुए time";
+  return `${partOfDay((+m[1] % 12) + (m[2].toLowerCase() === "pm" ? 12 : 0))} ${m[1]}-${m[3]} बजे`;
 }

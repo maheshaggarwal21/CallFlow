@@ -1,7 +1,7 @@
 /**
  * One AI follow-up call by hand, for any lead (client, 6 Dec 2026). The automatic ones run every 10 minutes
  * (followUps in aiCalls.service); this is for a lead outside those rules.
- *   node dist/aiFollowUp.js LMS-115110 "aaj dopahar 12-1 baje ke around" "raat 9-10 baje"
+ *   node dist/aiFollowUp.js LMS-115110 "आज दोपहर 12-1 बजे के around" "रात 9-10 बजे"
  */
 import "dotenv/config";
 import pool from "./db/pool";
