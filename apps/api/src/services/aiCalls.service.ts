@@ -329,6 +329,13 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
 
   // Asked for a person: due for any rep now (or 9:30 next morning), taken off OmniDim, even on a follow-up call
   if (wantsHuman(p)) {
+    // a student who already joined (or a closed lead) keeps their status: the reps see the call in the history
+    const { rows: [cur] } = await pool.query("SELECT current_code FROM leads WHERE id = $1", [leadId]);
+    const role = cur?.current_code ? (await getCodes())[cur.current_code]?.role : undefined;
+    if (role === "paid" || role === "closed") {
+      await note(leadId, "system", `Customer asked for the team on an OmniDim call; status ${cur.current_code} kept.`, { source: "omnidim" }, me.id);
+      return "wants_human (status kept)";
+    }
     const open = inWindow(now, HUMAN_HOURS.start, HUMAN_HOURS.end);
     await setCode(leadId, c.codes.follow_up, open ? now : nextMorning(now, HUMAN_HOURS.start),
       `Customer asked for the team (a person, or a request only the team can decide${ev0(p)}). Call them${open ? " now" : " this morning"}.`);
