@@ -37,7 +37,10 @@ router.post("/tools/send-trial-whatsapp", async (req, res) => {
     // the lead is the number we called, even when they gave another WhatsApp number
     const ours = pickTarget({ from_number: b.from_number, to_number: b.to_number }, aiConfig().did);
     const lead = ours ? (await pool.query("SELECT id, name FROM leads WHERE phone10 = $1", [ours])).rows[0] : null;
-    return res.json(await sendBooking(target, String(b.customer_name || lead?.name || ""), lead?.id ?? null, "ai_tool"));
+    // on a call-back the agent has no name and sends its placeholder "customer_name" (6 Dec 2026): use the lead's name
+    const given = String(b.customer_name ?? "");
+    const name = !given || /customer_name|\{\{/i.test(given) ? lead?.name ?? "" : given;
+    return res.json(await sendBooking(target, name, lead?.id ?? null, "ai_tool"));
   } catch (e) {
     console.error(`[ai] tool failed: ${(e as Error).message}`);
     return res.json({ status: "failed", reason: "server_error" });

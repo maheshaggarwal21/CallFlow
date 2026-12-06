@@ -238,11 +238,13 @@ export async function saveAiCall(p: any, leadId: string | null, waitForAudio = f
   const at = new Date(`${String(p.start_time || p.call_date || "").replace(" ", "T")}Z`); // OmniDim sends UTC without a zone
   const secs = Math.max(0, Math.round(Number(p.call_duration) || 0));
   const me = await omniUser();
+  // a lead calling the AI's number back is inbound: the customer is from_number, not our own number (6 Dec 2026)
+  const inbound = p.call_direction === "inbound";
   const { rows: [row] } = await pool.query(
     `INSERT INTO calls (source, source_file_key, call_direction, caller_phone, called_at, duration_secs, employee_id, lead_id, is_misc, misc_reason)
-     VALUES ('omnidim', $1, 'outbound', $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (source_file_key) DO NOTHING RETURNING id`,
-    [`omnidim/${callId}`, phone10(String(p.to_number ?? "")) || null, Number.isNaN(+at) ? new Date() : at, secs, me.id, leadId,
-      secs < 10, secs < 10 ? "Short duration — possible disconnect" : null]);
+     VALUES ('omnidim', $1, $9, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (source_file_key) DO NOTHING RETURNING id`,
+    [`omnidim/${callId}`, phone10(String((inbound ? p.from_number : p.to_number) ?? "")) || null, Number.isNaN(+at) ? new Date() : at, secs, me.id, leadId,
+      secs < 10, secs < 10 ? "Short duration — possible disconnect" : null, inbound ? "inbound" : "outbound"]);
   if (!row) return null;
   const url = typeof p.recording_url === "string" ? p.recording_url : typeof p.call_report?.recording_url === "string" ? p.call_report.recording_url : null;
   if (url && secs > 0 && RECORDING_URL.test(url)) {
