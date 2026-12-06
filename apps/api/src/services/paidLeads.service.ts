@@ -7,7 +7,7 @@ import pool from "../db/pool";
 import { phone10 } from "../lib/crm/phone";
 import { getCodes } from "./crm.service";
 import { paymentsConfigured, paymentsFor, type Payment } from "./payments.service";
-import { setCode } from "./aiCalls.service";
+import { followUps, setCode } from "./aiCalls.service";
 
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
@@ -40,8 +40,11 @@ export async function markPaidLeads(now = new Date()): Promise<number> {
 }
 
 export function startPaidLeads() {
+  // the follow-up calls run right after, so a lead that just paid is never chased
   const run = () => void markPaidLeads().then((n) => n && console.log(`[paid-leads] ${n} lead(s) marked paid`))
-    .catch((e) => console.error(`[paid-leads] failed: ${(e as Error).message}`));
+    .catch((e) => console.error(`[paid-leads] failed: ${(e as Error).message}`))
+    .then(() => followUps()).then((n) => n && console.log(`[ai] ${n} follow-up call(s) queued`))
+    .catch((e) => console.error(`[ai] follow-ups failed: ${(e as Error).message}`));
   setTimeout(run, 30_000).unref();
   setInterval(run, 10 * 60_000).unref();
 }

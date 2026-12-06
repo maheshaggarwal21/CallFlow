@@ -89,3 +89,20 @@ export function toolResult(p: { call_report?: { tool_calls?: { name?: string; st
   if (!calls.length) return "not called";
   return calls.some((c) => c.status === "success" && (c.output?.response?.status ?? c.output?.status) === "sent") ? "sent" : "failed";
 }
+
+// ── Follow-up call wording (client, 6 Dec 2026): times the agent says aloud, in Hinglish, IST ──
+const partOfDay = (h: number) => (h < 5 ? "raat" : h < 12 ? "subah" : h < 16 ? "dopahar" : h < 19 ? "shaam" : "raat");
+const h12 = (h: number) => h % 12 || 12;
+/** When we spoke: "aaj dopahar 12-1 baje ke around", "kal shaam 5-6 baje ke around". */
+export function spokenWhen(at: Date, now: Date): string {
+  const a = new Date(at.getTime() + 330 * 60_000), n = new Date(now.getTime() + 330 * 60_000);
+  const days = Math.round((Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()) - Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate())) / 86_400_000);
+  const h = a.getUTCHours();
+  return `${days <= 0 ? "aaj" : days === 1 ? "kal" : `${days} din pehle`} ${partOfDay(h)} ${h12(h)}-${h12(h + 1)} baje ke around`;
+}
+/** The lead's class slot as the form gives it ("9pm–10pm") said aloud: "raat 9-10 baje". */
+export function spokenSlot(slot: string | null | undefined): string {
+  const m = /(\d{1,2})(?::\d\d)?\s*(am|pm)\s*[–—-]\s*(\d{1,2})(?::\d\d)?\s*(am|pm)/i.exec(slot ?? "");
+  if (!m) return slot?.trim() || "aapke chune hue time";
+  return `${partOfDay((+m[1] % 12) + (m[2].toLowerCase() === "pm" ? 12 : 0))} ${m[1]}-${m[3]} baje`;
+}

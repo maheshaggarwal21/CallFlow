@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, pickTarget, toolResult } from "./ai/rules";
+import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, pickTarget, spokenSlot, spokenWhen, toolResult } from "./ai/rules";
 
 // IST = UTC + 5:30; these hold whatever TZ the process runs in (run with TZ=UTC and TZ=America/Los_Angeles)
 const ist = (hhmm: string, day = "2026-12-01") => new Date(`${day}T${hhmm}:00+05:30`);
@@ -70,4 +70,16 @@ test("what the WhatsApp tool did", () => {
   assert.equal(toolResult(tc("no_result", null)), "failed");
   assert.equal(toolResult({ call_report: { tool_calls: [] } }), "not called");
   assert.equal(toolResult({ call_report: { tool_calls: [{ name: "call_send_trial_booking_whatsapp", status: "success", output: { response: { status: "sent" } } }] } }), "sent");
+});
+
+test("follow-up wording: when we spoke and the slot, in IST", () => {
+  assert.equal(spokenWhen(ist("12:56", "2026-12-06"), ist("17:20", "2026-12-06")), "aaj dopahar 12-1 baje ke around");
+  assert.equal(spokenWhen(ist("17:40", "2026-12-05"), ist("10:00", "2026-12-06")), "kal shaam 5-6 baje ke around");
+  assert.equal(spokenWhen(ist("06:38", "2026-12-06"), ist("09:38", "2026-12-06")), "aaj subah 6-7 baje ke around");
+  assert.equal(spokenSlot("9pm–10pm"), "raat 9-10 baje");
+  assert.equal(spokenSlot("6am-7am"), "subah 6-7 baje");
+  assert.equal(spokenSlot("12pm–1pm"), "dopahar 12-1 baje");
+  assert.equal(spokenSlot("9:00 pm - 10:00 pm"), "raat 9-10 baje"); // the form's own format
+  assert.equal(spokenSlot("10:00 am – 11:00 am"), "subah 10-11 baje");
+  assert.equal(spokenSlot(null), "aapke chune hue time");
 });

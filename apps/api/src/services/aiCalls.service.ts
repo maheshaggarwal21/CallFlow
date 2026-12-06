@@ -10,7 +10,7 @@
 import pool from "../db/pool";
 import { phone10 } from "../lib/crm/phone";
 import { DEFAULT_RETRY, nextState, type RetryRules } from "../lib/crm/rules";
-import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, realValue, toolResult, type AiOutcome } from "../lib/ai/rules";
+import { classifyAiOutcome, cleanName, inWindow, isMobile, nextMorning, realValue, spokenSlot, spokenWhen, toolResult, type AiOutcome } from "../lib/ai/rules";
 import { getCodes, getSetting } from "./crm.service";
 import { addContact, cancelRetries, getBalance, omnidimMock } from "./omnidim.service";
 import { sendTemplate } from "./wati.service";
@@ -521,6 +521,62 @@ export async function catchUpNight(now = new Date()) {
  * Once a minute inside the API (production): each job once a day at its IST time, or as soon after as the API is up.
  * The day each job last ran is kept in the database, so a restart doesn't run it twice.
  */
+// ── Follow-up: the ₹299 link was sent, no payment yet (client, 6 Dec 2026) ──
+// The agent's "FOLLOW-UP CALL" prompt section takes over when call_type is "followup".
+export const FOLLOW_UP_NOTE = "Queued for an OmniDim follow-up call (payment pending)";
+
+type FollowUpLead = { id: string; lead_code: string; name: string | null; phone10: string; has_guitar: boolean | null };
+export async function queueFollowUp(l: FollowUpLead, lastCall: string, slot: string): Promise<string> {
+  const { line_id } = await addContact({
+    to_number: `+91${l.phone10}`,
+    custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar ? "yes" : "no", call_type: "followup", last_call: lastCall, slot },
+    metadata: { lead_id: l.id, lead_code: l.lead_code },
+  });
+  await note(l.id, "system", FOLLOW_UP_NOTE, { source: "omnidim", line_id, last_call: lastCall, slot }, (await omniUser()).id);
+  return line_id;
+}
+
+/**
+ * Runs after each payment check (every 10 min): one follow-up call per lead the AI sent the link to 3+ hours ago
+ * (within 3 days) that still hasn't paid, is still OmniDim's (no rep assigned or has saved a call since) and is in
+ * a "call back" status. Never twice for a lead. Inside the calling hours only.
+ */
+export async function followUps(now = new Date()): Promise<number> {
+  await loadAiSettings();
+  const c = aiConfig();
+  if (!c.enabled || !inWindow(now, c.start, c.end)) return 0;
+  const codes = await getCodes();
+  const callback = Object.keys(codes).filter((k) => codes[k].role === "callback");
+  const me = await omniUser();
+  const { rows } = await pool.query(
+    `SELECT l.id, l.lead_code, l.name, l.phone10, l.has_guitar, l.preferred_class_time, s.at AS sent_at
+     FROM leads l
+     JOIN LATERAL (SELECT max(i.created_at) AS at FROM lead_interactions i
+                   WHERE i.lead_id = l.id AND i.kind = 'ai_call' AND i.meta->'omnidim'->>'whatsapp_tool' = 'sent') s ON TRUE
+     WHERE s.at BETWEEN $1::timestamptz - INTERVAL '3 days' AND $1::timestamptz - INTERVAL '3 hours'
+       AND l.current_code = ANY($3) AND (l.assigned_to IS NULL OR l.assigned_to = $2)
+       AND NOT EXISTS (SELECT 1 FROM lead_interactions r WHERE r.lead_id = l.id AND r.kind = 'call_outcome' AND r.employee_id <> $2 AND r.created_at > s.at)
+       AND NOT EXISTS (SELECT 1 FROM lead_interactions f WHERE f.lead_id = l.id AND f.kind = 'system' AND f.note = $4)
+     ORDER BY s.at LIMIT 10`, [now, me.id, callback, FOLLOW_UP_NOTE]);
+  let n = 0;
+  for (const l of rows) {
+    if (!isMobile(l.phone10) || !allowed(l.phone10)) continue;
+    // reserved like a first call, so a rep opening it at the same moment wins cleanly
+    const { rowCount } = await pool.query(
+      `UPDATE leads SET locked_by = $2, locked_until = $3::timestamptz + INTERVAL '1 hour'
+       WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2) AND (locked_by IS NULL OR locked_by = $2 OR locked_until < $3)`, [l.id, me.id, now]);
+    if (!rowCount) continue;
+    try {
+      await queueFollowUp(l, spokenWhen(l.sent_at, now), spokenSlot(l.preferred_class_time));
+      n++;
+    } catch (e) {
+      console.error(`[ai] follow-up for ${l.lead_code} not queued: ${(e as Error).message}`);
+      await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE id = $1 AND locked_by = $2", [l.id, me.id]);
+    }
+  }
+  return n;
+}
+
 export function startAiJobs() {
   const at = async (key: string, hhmm: string, now: Date, run: () => Promise<unknown>) => {
     const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
