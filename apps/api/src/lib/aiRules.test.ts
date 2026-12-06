@@ -55,6 +55,10 @@ test("call results: retries", () => {
   assert.equal(classifyAiOutcome({ call_status: "busy", retry: { will_retry: false, status: "none" } }), "unreachable");
   assert.equal(classifyAiOutcome({ call_status: "no-answer", retry: { will_retry: "pending", status: "pending" } }), "pending");
   assert.equal(classifyAiOutcome({ call_status: "voicemail_detected" }), "unreachable");
+  // answering machine on a "completed" call, and "Not provided" (6 Dec 2026)
+  assert.equal(classifyAiOutcome({ call_status: "completed", call_report: { extracted_variables: { lead_interest: "Not provided" },
+    full_conversation: "User: The person you're trying to reach is not available. Please record your message." } }), "unreachable");
+  assert.equal(done("Not provided"), "unclear");
   // a short "completed" call the campaign will dial again
   assert.equal(classifyAiOutcome({ call_status: "completed", low_interaction: true, retry: { will_retry: true, status: "queued" } }), "retrying");
 });

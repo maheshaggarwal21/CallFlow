@@ -52,8 +52,10 @@ export type AiOutcome = "retrying" | "pending" | "unreachable" | "interested" | 
 type Payload = {
   call_status?: string; low_interaction?: boolean;
   retry?: { will_retry?: boolean | "pending"; status?: string } | null;
-  call_report?: { extracted_variables?: Record<string, unknown> | null } | null;
+  call_report?: { extracted_variables?: Record<string, unknown> | null; full_conversation?: string | null } | null;
 };
+// the agent talked to an answering machine: OmniDim still says "completed" (6 Dec 2026, voicemail detection is a paid add-on)
+const VOICEMAIL = /record your message|finished recording|after the (tone|beep)|voice ?mail|(trying to reach|calling) is not available/i;
 /** an extracted answer that says something (not "NA" / "Not provided"…) */
 export const realValue = (v: unknown) => {
   const s = String(v ?? "").trim().toLowerCase();
@@ -69,9 +71,10 @@ export function classifyAiOutcome(p: Payload): AiOutcome {
   const r = p.retry;
   if (r && (r.will_retry === true || ["queued", "scheduled", "callback"].includes(String(r.status)))) return "retrying";
   if (r && (r.will_retry === "pending" || r.status === "pending")) return "pending";
-  if (p.call_status !== "completed") return "unreachable";
+  if (p.call_status !== "completed" || VOICEMAIL.test(p.call_report?.full_conversation ?? "")) return "unreachable";
   const ev = p.call_report?.extracted_variables ?? {};
-  const t = String(ev.lead_interest ?? "").trim().toLowerCase();
+  // "Not provided" says nothing: it is not "not interested" (6 Dec 2026)
+  const t = realValue(ev.lead_interest) ? String(ev.lead_interest).trim().toLowerCase() : "";
   if (/^not\b|\bnot\s+interested\b|\bno interest\b|\buninterested\b/.test(t)) return "not_interested";
   if (/needs? (more )?time|\blater\b|\bthink|\bbaad m|\bcall ?back\b|\bfollow[- ]?up\b|\bfamily\b/.test(t) || realValue(ev.follow_up_time)) return "follow_up";
   if (/\binterested\b/.test(t)) return "interested";
