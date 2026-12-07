@@ -8,7 +8,7 @@ import { requireOwner } from "../middleware/requireOwner";
 import { requirePermission } from "../middleware/requirePermission";
 import { isMobile, pickTarget } from "../lib/ai/rules";
 import { phone10 } from "../lib/crm/phone";
-import { aiConfig, handleWebhook, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
+import { aiConfig, handBack, handleWebhook, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
 import { omnidimMock, setCampaignHours } from "../services/omnidim.service";
 import { listTemplates, watiConfigured, watiDryRun } from "../services/wati.service";
 import pool from "../db/pool";
@@ -97,11 +97,16 @@ router.put("/settings", requireAuth, requireOwner, async (req, res) => {
     if (t) params = t.params.map((p) => p.name);
   }
   const value: AiSaved = { ...v, test_numbers: numbers, params: params ?? ["1"] };
+  const wasOn = aiConfig().enabled;
   await pool.query(
     `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ('ai', $1, $2, NOW())
      ON CONFLICT (key) DO UPDATE SET value = crm_settings.value || EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
     [JSON.stringify(value), req.user!.sub]);
   await loadAiSettings(true);
+  // switched off: OmniDim's queue stops too, and what it still holds goes back to the reps now
+  if (wasOn && !v.enabled) await handBack("before AI calling was switched off", new Date())
+    .then((n) => console.log(`[ai] switched off: ${n} lead(s) handed back`))
+    .catch((e) => console.error(`[ai] switch-off hand back failed: ${(e as Error).message}`));
   // every save, so a failed one is fixed by saving again
   try { await setCampaignHours(v.start, v.end); } catch (e) {
     console.error(`[ai] campaign hours not set: ${(e as Error).message}`);

@@ -454,25 +454,31 @@ export async function balanceCheck() {
   return { ...b, problems };
 }
 
-/** After calling ends (+30 min): waiting retries cancelled, leftovers to the reps, then the owner's summary. */
-export async function eveningClose(now = new Date()) {
+/** OmniDim's waiting retries cancelled and every lead it still has queued handed back to the reps (due `due`). */
+export async function handBack(why: string, due: Date): Promise<number> {
   const c = aiConfig();
   const me = await omniUser();
   const cancelled = await cancelRetries().catch((e) => { console.error(`[ai] cancel retries failed: ${(e as Error).message}`); return -1; });
-  if (cancelled < 0) await alert("cancel_retries", "could not cancel tonight's OmniDim retries",
-    "OmniDim may call some of tonight's leads again tomorrow evening. Cancel them in the OmniDim dashboard (the campaign → Cancel retries).");
+  if (cancelled < 0) await alert("cancel_retries", "could not cancel OmniDim's waiting retries",
+    "OmniDim may still call some leads again. Cancel them in the OmniDim dashboard (the campaign → Cancel retries).");
   const { rows: left } = await pool.query("SELECT id, ai_attempts FROM leads WHERE ai_status = 'queued' AND locked_by = $1", [me.id]);
-  const morning = nextMorning(now, c.morning);
   for (const l of left) {
     if (l.ai_attempts > 0) {
-      await setCode(l.id, c.codes.unreachable, morning, `OmniDim: no answer by the end of calling (${c.end}, ${l.ai_attempts} ${l.ai_attempts === 1 ? "try" : "tries"}). Back with the reps.`);
+      await setCode(l.id, c.codes.unreachable, due, `OmniDim: no answer ${why} (${l.ai_attempts} ${l.ai_attempts === 1 ? "try" : "tries"}). Back with the reps.`);
       await pool.query("UPDATE leads SET ai_status = 'unreachable' WHERE id = $1", [l.id]);
     } else {
-      await release(l.id, `OmniDim didn't reach this lead before calling ended (${c.end}). It's back with the reps.`);
+      await release(l.id, `OmniDim didn't reach this lead ${why}. It's back with the reps.`);
       await pool.query("UPDATE leads SET ai_status = 'unclear', ai_skip_reason = 'not_reached' WHERE id = $1", [l.id]);
     }
   }
-  return { handed_back: left.length, summary: await summary(now) };
+  return left.length;
+}
+
+/** After calling ends (+30 min): leftovers to the reps, then the owner's summary. */
+export async function eveningClose(now = new Date()) {
+  const c = aiConfig();
+  const handed_back = await handBack(`before calling ended (${c.end})`, nextMorning(now, c.morning));
+  return { handed_back, summary: await summary(now) };
 }
 
 /** The evening in numbers (the 22:00 mail; also the AI panel). */
