@@ -605,8 +605,10 @@ export const HUMAN_HOURS = { start: "09:30", end: "22:00" };
 export const HANDOFF_MSG = "जी, मैं आपको अभी हमारे guitar counsellor से connect कर रही हूँ, कृपया line पर बने रहिए।";
 export async function liveHandoff(p10: string | null, now = new Date()): Promise<{ number: string; rep: string } | null> {
   if (!inWindow(now, HUMAN_HOURS.start, shiftTime(HUMAN_HOURS.end, -15))) return null;
+  if (!p10 || !isMobile(p10) || !allowed(p10)) return null;
   const me = await omniUser();
-  const lead = p10 ? (await pool.query("SELECT id, assigned_to FROM leads WHERE phone10 = $1", [p10])).rows[0] : null;
+  // only a lead OmniDim is calling right now gets its status changed (new and follow-up calls both lock it to OmniDim)
+  const lead = (await pool.query("SELECT id, assigned_to FROM leads WHERE phone10 = $1 AND locked_by = $2 AND locked_until > NOW()", [p10, me.id])).rows[0];
   // a connected session is a rep active in the last 45 min (lineSession tidy ends idle ones); skip anyone handed a
   // call in the last 5 min (likely still on it); the lead's own rep first, then whoever got the fewest today
   const { rows: [r] } = await pool.query(
