@@ -8,7 +8,7 @@ import { requireOwner } from "../middleware/requireOwner";
 import { requirePermission } from "../middleware/requirePermission";
 import { isMobile, pickTarget } from "../lib/ai/rules";
 import { phone10 } from "../lib/crm/phone";
-import { aiConfig, handBack, handleWebhook, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
+import { aiConfig, handBack, handleWebhook, HANDOFF_MSG, liveHandoff, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
 import { omnidimMock, setCampaignHours } from "../services/omnidim.service";
 import { listTemplates, watiConfigured, watiDryRun } from "../services/wati.service";
 import pool from "../db/pool";
@@ -44,6 +44,26 @@ router.post("/tools/send-trial-whatsapp", async (req, res) => {
   } catch (e) {
     console.error(`[ai] tool failed: ${(e as Error).message}`);
     return res.json({ status: "failed", reason: "server_error" });
+  }
+});
+
+/**
+ * The agent's live-handoff tool (OmniDim Custom API "connect_to_counsellor", custom API transfer on): a warm lead goes
+ * to a rep on a line now. `__omni_transfer_number` makes OmniDim transfer at once; "no_one_free" → the agent closes.
+ */
+router.post("/tools/connect-rep", async (req, res) => {
+  if (!secretOk(req.get("x-tool-secret"), process.env.OMNIDIM_TOOL_SECRET)) return res.status(401).json({ status: "failed", reason: "unauthorized" });
+  await loadAiSettings().catch(() => {});
+  if (!aiConfig().enabled) return res.json({ status: "no_one_free" });
+  try {
+    const b = req.body ?? {};
+    const r = await liveHandoff(pickTarget({ from_number: b.from_number, to_number: b.to_number }, aiConfig().did));
+    if (!r) return res.json({ status: "no_one_free" });
+    console.log(`[ai] live handoff to ${r.rep}`);
+    return res.json({ status: "transferring", __omni_transfer_number: r.number, __omni_transfer_message: HANDOFF_MSG });
+  } catch (e) {
+    console.error(`[ai] handoff failed: ${(e as Error).message}`);
+    return res.json({ status: "no_one_free" });
   }
 });
 

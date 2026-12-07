@@ -599,6 +599,34 @@ export const OPENING = {
 // The agent transfers live to the team's number while someone answers it; otherwise it promises a call back.
 // shortcut: hours fixed here (the team answers 9:30 am–10 pm; 15 min kept for OmniDim's queue), move to the AI panel if they change
 export const HUMAN_HOURS = { start: "09:30", end: "22:00" };
+// ── Live handoff (client, 7 Dec 2026): a warm lead is transferred mid-call to a rep logged in on a line right now ──
+// Nobody free → null, and the agent closes the sale itself. A missed transfer can't be detected (the carrier sends
+// no result), so the lead is G for that rep, due now, before the transfer starts.
+export const HANDOFF_MSG = "जी, मैं आपको अभी हमारे guitar counsellor से connect कर रही हूँ, कृपया line पर बने रहिए।";
+export async function liveHandoff(p10: string | null, now = new Date()): Promise<{ number: string; rep: string } | null> {
+  if (!inWindow(now, HUMAN_HOURS.start, shiftTime(HUMAN_HOURS.end, -15))) return null;
+  const me = await omniUser();
+  const lead = p10 ? (await pool.query("SELECT id, assigned_to FROM leads WHERE phone10 = $1", [p10])).rows[0] : null;
+  // a connected session is a rep active in the last 45 min (lineSession tidy ends idle ones); skip anyone handed a
+  // call in the last 5 min (likely still on it); the lead's own rep first, then whoever got the fewest today
+  const { rows: [r] } = await pool.query(
+    `SELECT ls.employee_id, e.name, ls.calling_number,
+       (SELECT count(*) FROM lead_interactions i WHERE i.kind = 'system' AND i.meta->>'handoff_to' = ls.employee_id::text AND i.created_at > NOW() - INTERVAL '12 hours') AS today
+     FROM line_sessions ls JOIN employees e ON e.id = ls.employee_id
+     WHERE ls.status = 'connected' AND ls.calling_number IS NOT NULL AND e.id <> $1
+       AND NOT EXISTS (SELECT 1 FROM lead_interactions i WHERE i.kind = 'system' AND i.meta->>'handoff_to' = ls.employee_id::text AND i.created_at > NOW() - INTERVAL '5 minutes')
+     ORDER BY (ls.employee_id = $2::uuid) IS TRUE DESC, today, random() LIMIT 1`, [me.id, lead?.assigned_to ?? null]);
+  const num = r ? phone10(r.calling_number) : null;
+  if (!r || !num || num === phone10(aiConfig().did)) return null;
+  if (lead) {
+    await note(lead.id, "system", `Live transfer from the AI call to ${r.name}. If it didn't reach you, call back now.`, { source: "omnidim", handoff_to: r.employee_id }, me.id);
+    await setCode(lead.id, aiConfig().codes.interested, now, `OmniDim: interested, transferred live to ${r.name}.`);
+    await pool.query("UPDATE leads SET ai_status = 'interested', assigned_to = CASE WHEN assigned_to IS NULL OR assigned_to = $2 THEN $3 ELSE assigned_to END WHERE id = $1",
+      [lead.id, me.id, r.employee_id]);
+  }
+  return { number: `+91${num}`, rep: r.name };
+}
+
 // what they wanted, from OmniDim's summary, so the rep knows before dialling
 const ev0 = (p: any) => (p.call_report?.summary ? `: ${String(p.call_report.summary).slice(0, 300)}` : "");
 const humanAvailable = (at: Date) => (inWindow(at, HUMAN_HOURS.start, shiftTime(HUMAN_HOURS.end, -15)) ? "yes" : "no");
