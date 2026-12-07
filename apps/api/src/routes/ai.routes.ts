@@ -49,7 +49,8 @@ router.post("/tools/send-trial-whatsapp", async (req, res) => {
 
 /**
  * The agent's live-handoff tool (OmniDim Custom API "connect_to_counsellor", custom API transfer on): a warm lead goes
- * to a rep on a line now. `__omni_transfer_number` makes OmniDim transfer at once; "no_one_free" → the agent closes.
+ * to a rep on a line now. `__omni_transfer_number` makes OmniDim transfer at once; "transfer_to_team" → the agent uses its transfer tool
+ * (OmniDim's numbers); "no_one_free" (outside the team's hours) → the agent closes.
  */
 router.post("/tools/connect-rep", async (req, res) => {
   if (!secretOk(req.get("x-tool-secret"), process.env.OMNIDIM_TOOL_SECRET)) return res.status(401).json({ status: "failed", reason: "unauthorized" });
@@ -59,6 +60,7 @@ router.post("/tools/connect-rep", async (req, res) => {
     const b = req.body ?? {};
     const r = await liveHandoff(pickTarget({ from_number: b.from_number, to_number: b.to_number }, aiConfig().did));
     if (!r) return res.json({ status: "no_one_free" });
+    if (r === "team") { console.log("[ai] live handoff to the team numbers"); return res.json({ status: "transfer_to_team" }); }
     console.log(`[ai] live handoff to ${r.rep}`);
     return res.json({ status: "transferring", __omni_transfer_number: r.number, __omni_transfer_message: HANDOFF_MSG });
   } catch (e) {
