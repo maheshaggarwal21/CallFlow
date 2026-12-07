@@ -25,7 +25,7 @@ import { paymentsFor, PaymentsError, type Payment } from "./payments.service";
 export type AiSaved = { enabled: boolean; start: string; end: string; morning: string; test_only: boolean; test_numbers: string[];
   template: string; params: string[]; whatsapp: boolean; catch_up: boolean; catch_up_from: string;
   // shortcut: no switch on the panel yet, set it in crm_settings ('ai' -> followup) until the client wants one
-  followup?: boolean };
+  followup?: boolean; rep_retry?: boolean };
 let saved: Partial<AiSaved> = {};
 let savedAt = 0;
 export async function loadAiSettings(force = false) {
@@ -542,6 +542,47 @@ export async function catchUpNight(now = new Date()) {
 }
 
 /**
+ * When calling opens (client, 7 Dec 2026): the leads a rep marked "not picked" (code A) earlier today get one AI call.
+ * The rep stays the lead's owner; a lead a rep has open right now, or saved again since, is left alone.
+ * The webhook and the evening close treat them like any lead OmniDim holds.
+ */
+export async function retryRepNoAnswers(now = new Date()) {
+  const c = aiConfig();
+  const me = await omniUser();
+  const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const until = new Date(`${day}T${shiftTime(c.end, 30)}:00+05:30`);
+  const { rows } = await pool.query(
+    `UPDATE leads l SET ai_status = 'queued', ai_skip_reason = NULL, ai_attempts = 0, ai_queued_at = NOW(), locked_by = $2, locked_until = $4
+     WHERE l.current_code = $3 AND l.status = 'retry' AND (l.locked_by IS NULL OR l.locked_until < NOW())
+       AND (l.ai_status IS DISTINCT FROM 'queued')
+       AND (SELECT i.employee_id FROM lead_interactions i WHERE i.lead_id = l.id AND i.kind = 'call_outcome' ORDER BY i.created_at DESC LIMIT 1) <> $2
+       AND (SELECT max(i.created_at) FROM lead_interactions i WHERE i.lead_id = l.id AND i.kind = 'call_outcome')
+           >= ($1::date)::timestamp AT TIME ZONE 'Asia/Kolkata'
+     RETURNING l.id, l.lead_code, l.name, l.phone10, l.has_guitar`,
+    [day, me.id, c.codes.unreachable, until]);
+  let queued = 0;
+  for (const l of rows) {
+    if (!isMobile(l.phone10) || !allowed(l.phone10)) { await release(l.id, "Not called by OmniDim (number not callable). Back with the reps."); await pool.query("UPDATE leads SET ai_status = 'skipped', ai_skip_reason = 'invalid_number' WHERE id = $1", [l.id]); continue; }
+    try {
+      const { line_id } = await addContact({
+        to_number: `+91${l.phone10}`,
+        custom_variables: { customer_name: cleanName(l.name), has_guitar: l.has_guitar == null ? "unknown" : l.has_guitar ? "yes" : "no", call_type: "new",
+          human_available: humanAvailable(now), opening: OPENING.new },
+        metadata: { lead_id: l.id, lead_code: l.lead_code },
+      });
+      await pool.query("UPDATE leads SET ai_line_id = $2 WHERE id = $1", [l.id, line_id]);
+      await note(l.id, "system", "Not picked by the rep today: queued for an OmniDim AI call this evening", { source: "omnidim", line_id }, me.id);
+      queued++;
+    } catch (e) {
+      await release(l.id, `OmniDim call not queued (${(e as Error).message.slice(0, 120)}). Back with the reps.`);
+      await pool.query("UPDATE leads SET ai_status = 'unclear', ai_skip_reason = 'queue_failed' WHERE id = $1", [l.id]);
+    }
+  }
+  console.log(`[ai] rep no-answers at ${c.start}: ${queued} of ${rows.length} queued`);
+  return queued;
+}
+
+/**
  * Once a minute inside the API (production): each job once a day at its IST time, or as soon after as the API is up.
  * The day each job last ran is kept in the database, so a restart doesn't run it twice.
  */
@@ -635,6 +676,7 @@ export function startAiJobs() {
     if (!c.enabled) return;
     void at("balance", shiftTime(c.start, -60), now, () => balanceCheck()).catch(() => {});
     if (c.catchUp) void at("catchup", c.start, now, () => catchUpNight(now)).catch(() => {});
+    if (saved.rep_retry !== false) void at("repretry", c.start, now, () => retryRepNoAnswers(now)).catch(() => {});
     void at("close", shiftTime(c.end, 30), now, async () => {
       const r = await eveningClose(now);
       const to = alertTo();
