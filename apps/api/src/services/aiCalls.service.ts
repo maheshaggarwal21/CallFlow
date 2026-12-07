@@ -366,6 +366,11 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
     await setCode(leadId, c.codes.follow_up, morning, `OmniDim: asked to be called later${realValue(when) ? ` ("${when.slice(0, 120)}")` : ""}. For any rep.`);
   } else if (outcome === "unreachable") {
     await setCode(leadId, c.codes.unreachable, morning, `OmniDim: no answer after ${attempt} ${attempt === 1 ? "try" : "tries"}. Back with the reps.`);
+  } else if (outcome === "unclear" && secs >= 60) {
+    // a real conversation OmniDim couldn't label (client, 7 Dec 2026): a rep calls back, it never falls back to A
+    const open = inWindow(now, HUMAN_HOURS.start, HUMAN_HOURS.end);
+    await setCode(leadId, c.codes.follow_up, open ? now : nextMorning(now, HUMAN_HOURS.start),
+      `OmniDim talked ${Math.floor(secs / 60)}m ${secs % 60}s but got no clear answer${ev0(p)}. Call them back${open ? " now" : " this morning"}.`);
   } else {
     await release(leadId, outcome === "not_interested"
       ? `OmniDim: not interested${ev.lead_interest ? ` ("${String(ev.lead_interest).slice(0, 200)}")` : ""}. Status left as it was.`
