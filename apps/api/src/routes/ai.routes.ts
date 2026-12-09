@@ -58,8 +58,11 @@ router.post("/tools/connect-rep", async (req, res) => {
   if (!aiConfig().enabled) return res.json({ status: "no_one_free" });
   try {
     const b = req.body ?? {};
-    // fired on the first "हाँ" to the welcome (8 Dec 2026): no qualifying answer yet → the agent keeps selling itself
-    if (!String(b.customer_goal ?? "").trim()) { console.log("[ai] handoff refused: called before the qualifying questions"); return res.json({ status: "no_one_free" }); }
+    // fired on the first "हाँ" to the welcome, then with an invented goal (8-9 Dec 2026): only these words count; else ask first and retry
+    if (!/^(hobby|professional|price|timing|join)$/i.test(String(b.customer_goal ?? "").trim())) {
+      console.log(`[ai] handoff refused (goal "${String(b.customer_goal ?? "").slice(0, 40)}"): ask the qualifying questions first`);
+      return res.json({ status: "ask_first" });
+    }
     const r = await liveHandoff(pickTarget({ from_number: b.from_number, to_number: b.to_number }, aiConfig().did));
     if (!r) return res.json({ status: "no_one_free" });
     if (r === "team") { console.log("[ai] live handoff to the team numbers"); return res.json({ status: "transfer_to_team" }); }
