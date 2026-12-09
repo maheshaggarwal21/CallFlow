@@ -616,7 +616,8 @@ export async function liveHandoff(p10: string | null, now = new Date()): Promise
   const lead = (await pool.query("SELECT id, assigned_to FROM leads WHERE phone10 = $1 AND locked_by = $2 AND locked_until > NOW()", [p10, me.id])).rows[0];
   // a connected session is a rep active in the last 45 min (lineSession tidy ends idle ones); skip anyone handed a
   // call in the last 5 min (likely still on it); the lead's own rep first, then whoever got the fewest today
-  const { rows: [r] } = await pool.query(
+  // in the AI calling hours always the team's transfer list (client, 9 Dec 2026): a rep left logged in got calls after leaving
+  const { rows: [r] } = inWindow(now, aiConfig().start, aiConfig().end) ? { rows: [] as any[] } : await pool.query(
     `SELECT ls.employee_id, e.name, ls.calling_number,
        (SELECT count(*) FROM lead_interactions i WHERE i.kind = 'system' AND i.meta->>'handoff_to' = ls.employee_id::text AND i.created_at > NOW() - INTERVAL '12 hours') AS today
      FROM line_sessions ls JOIN employees e ON e.id = ls.employee_id
