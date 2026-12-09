@@ -136,11 +136,12 @@ test("ingest is idempotent; the same number re-enquires instead of duplicating",
   const again = await ingestRows(rows);
   assert.deepEqual(again.map((r) => r.result), ["duplicate", "invalid"]);
 
-  await pool.query("UPDATE leads SET status = 'dnc', current_code = 'G' WHERE phone10 = '9000020010'");
+  await pool.query("UPDATE leads SET status = 'dnc', current_code = 'G', created_at = NOW() - interval '90 days' WHERE phone10 = '9000020010'");
   const re = await ingestRows([{ external_id: "t-3", name: "Asha", phone: "09000020010", source: "test" }]);
   assert.equal(re[0].result, "reenquired");
   assert.equal((await ingestRows([{ external_id: "t-3", phone: "09000020010", source: "test" }]))[0].result, "duplicate");
-  const { rows: leads } = await pool.query("SELECT status, tags FROM leads WHERE phone10 = '9000020010'");
+  const { rows: leads } = await pool.query("SELECT status, tags, created_at FROM leads WHERE phone10 = '9000020010'");
+  assert.ok(Date.now() - leads[0].created_at.getTime() < 60_000, "a re-enquiry is dated now, so it comes back to the top");
   assert.equal(leads.length, 1);
   assert.equal(leads[0].status, "new");
   assert.deepEqual(leads[0].tags, ["re-enquired"]);

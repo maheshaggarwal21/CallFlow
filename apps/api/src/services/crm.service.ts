@@ -266,7 +266,7 @@ export function leadFilters(f: Filters, values: unknown[], meId?: string): strin
     const digits = f.q.replace(/\D/g, "");
     values.push(`%${f.q}%`);
     const n = values.length;
-    let clause = `(l.name ILIKE $${n} OR l.lead_code ILIKE $${n}`;
+    let clause = `(l.name ILIKE $${n} OR l.lead_code ILIKE $${n} OR l.email ILIKE $${n}`;
     if (digits.length >= 3) { values.push(`%${digits}%`); clause += ` OR l.phone10 LIKE $${values.length}`; }
     where.push(clause + ")");
   }
@@ -513,18 +513,21 @@ export async function ingestRows(input: unknown[], now = new Date(), onCreated?:
         out.push({ index, external_id: extId, result: "duplicate" });
         continue;
       }
-      const existing = await client.query("SELECT id, lead_code, status FROM leads WHERE phone10 = $1 FOR UPDATE", [p10]);
+      const created = row.created_at ? new Date(row.created_at) : null;
+      const createdAt = created && !Number.isNaN(created.getTime()) && created <= now ? created : now;
+      const existing = await client.query("SELECT id, lead_code, status, created_at FROM leads WHERE phone10 = $1 FOR UPDATE", [p10]);
       if (existing.rows[0]) {
         const l = existing.rows[0];
         await client.query(
           `INSERT INTO lead_interactions (lead_id, kind, note, meta) VALUES ($1, 'reenquiry', $2, $3)`,
           [l.id, `Re-enquired via ${row.source || "intake"}${row.campaign ? ` · ${row.campaign}` : ""}`,
-           JSON.stringify({ external_id: extId, name: row.name, source: row.source, campaign: row.campaign, row: raw })]
+           JSON.stringify({ external_id: extId, name: row.name, source: row.source, campaign: row.campaign, previous_created_at: l.created_at, row: raw })]
         );
-        // A paid student stays converted; everyone else goes back to the top of New, or takes the
-        // status the sheet row already has
+        // A paid student stays converted; everyone else goes back to the top of New (dated now, client 9 Dec 2026:
+        // they sank under their first date), or takes the status the sheet row already has
         await client.query(
           `UPDATE leads SET tags = CASE WHEN 're-enquired' = ANY(tags) THEN tags ELSE array_append(tags, 're-enquired') END,
+             created_at = CASE WHEN status = 'converted' THEN created_at ELSE GREATEST(created_at, $8) END,
              current_code = CASE WHEN status = 'converted' OR $3::text IS NULL THEN current_code ELSE $3 END,
              status = CASE WHEN status = 'converted' THEN status ELSE COALESCE($2, 'new') END,
              next_followup_at = CASE WHEN status = 'converted' THEN next_followup_at END,
@@ -533,14 +536,12 @@ export async function ingestRows(input: unknown[], now = new Date(), onCreated?:
              preferred_class_time = COALESCE($7, preferred_class_time),
              version = version + 1, updated_by = NULL, updated_at = NOW()
            WHERE id = $1`,
-          [l.id, sheet.status, sheet.code, sheet.assigned_to, sheet.has_guitar, sheet.amount, sheet.class_time]
+          [l.id, sheet.status, sheet.code, sheet.assigned_to, sheet.has_guitar, sheet.amount, sheet.class_time, createdAt]
         );
         await client.query("COMMIT");
         out.push({ index, external_id: extId, result: "reenquired", lead_code: l.lead_code });
         continue;
       }
-      const created = row.created_at ? new Date(row.created_at) : null;
-      const createdAt = created && !Number.isNaN(created.getTime()) && created <= now ? created : now;
       const { rows: [l] } = await client.query(
         `INSERT INTO leads (name, email, phone_raw, phone10, source, campaign, external_id, raw, created_at,
                             status, current_code, assigned_to, has_guitar, amount, preferred_class_time)
