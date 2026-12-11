@@ -401,7 +401,7 @@ function UserForm({ user, isSelf, onClose, onSaved }: { user: Employee | null; i
             <ExtraCommissions deduction value={f.deductions} onChange={(deductions) => set({ deductions })} input={input} label={fieldLabel} />
           </Section>
 
-          {isOwner && user && <DaysSection id={user.id} />}
+          {can("days") && user && (isOwner || !isSelf) && <DaysSection id={user.id} />}
 
           <Section title="Tabs" icon="▦" right={!all && (
             <button type="button" onClick={() => set({ permissions: f.permissions.length === TICKS.length ? [] : TICKS.map((t) => t.key) })}

@@ -30,7 +30,8 @@ export const TABS: Tab[] = ALL.filter((t) => !t.crm || CRM_ENABLED);
 
 /** Ticked on the Users form like a tab, but it is a button on the Leads tab, not a page. */
 // "Edit Leads" (client, 16 Nov 2026): change a lead's name, contact, email, guitar, amount and preferred class time
-export const EXTRA_PERMISSIONS = CRM_ENABLED ? [{ key: "export_leads", label: "Export leads" }, { key: "edit_leads", label: "Edit Leads" }] : [];
+// "Days" (client, 11 Dec 2026): see and change everyone's Days on the Users form, like the Super Admin
+export const EXTRA_PERMISSIONS = [...(CRM_ENABLED ? [{ key: "export_leads", label: "Export leads" }, { key: "edit_leads", label: "Edit Leads" }] : []), { key: "days", label: "Days" }];
 
 export const RANKS: { role: UserRole; label: string; hint: string }[] = [
   { role: "owner",    label: "Super Admin", hint: "Sees every tab and everyone's data" },

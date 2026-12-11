@@ -66,13 +66,13 @@ router.delete("/holidays/:day", workingDaysTab, async (req, res) => {
 
 /**
  * One person's month, day by day, and the month's totals — the same numbers as their Employee Tracker row and their
- * dashboard (all three use monthPay). The Super Admin may open anyone; everyone else only themselves.
+ * dashboard (all three use monthPay). The Super Admin and anyone with Days ticked may open anyone; everyone else only themselves.
  */
 router.get("/days", async (req, res) => {
   const me = req.user!;
   const id = typeof req.query.employee_id === "string" ? req.query.employee_id : me.sub;
   if (!z.string().uuid().safeParse(id).success) return bad(res, 404, "Not found");
-  if (id !== me.sub && me.role !== "owner") return bad(res, 403, "Only the Super Admin can open someone else's days");
+  if (id !== me.sub && me.role !== "owner" && !me.permissions.includes("days")) return bad(res, 403, "Only the Super Admin or someone with Days ticked can open someone else's days");
   const today = requestToday(req.query);
   const m = typeof req.query.month === "string" ? req.query.month : today.slice(0, 7);
   if (!monthBounds(m)) return bad(res, 400, "Months must be YYYY-MM");
@@ -85,13 +85,14 @@ router.get("/days", async (req, res) => {
 
 /**
  * "Count as full" on one working day, or a custom salary for it (`amount` in ₹, client 19 Nov 2026), or undo either
- * (`full: false`). Super Admin only; only a day that has happened.
+ * (`full: false`). Super Admin, or Days ticked (client 11 Dec 2026) but never on your own days; only a day that has happened.
  */
 const overrideSchema = z.object({ employee_id: z.string().uuid(), day, full: z.boolean(),
   amount: z.number({ invalid_type_error: "Amount must be a number" }).min(0, "Amount can't be negative").optional() });
-router.put("/overrides", requireOwner, async (req, res) => {
+router.put("/overrides", requirePermission("days"), async (req, res) => {
   const p = overrideSchema.safeParse(req.body);
   if (!p.success) return bad(res, 400, p.error.issues[0].message);
+  if (p.data.employee_id === req.user!.sub && req.user!.role !== "owner") return bad(res, 403, "Only the Super Admin can change your own days");
   const today = requestToday(req.query);
   if (p.data.day > today) return bad(res, 400, "That day hasn't happened yet");
   if (await isClosedMonth(p.data.day)) return bad(res, 400, "That month is final: its days can't change");
