@@ -302,6 +302,10 @@ export async function handleWebhook(p: any, now = new Date()): Promise<string> {
     [callId, leadId, String(p.call_status ?? ""), JSON.stringify(p)]);
   if (!rowCount) return "duplicate";
   if (p.bot_id && String(p.bot_id) !== c.agent) return "other_agent";
+  // switched off (12 Dec 2026): leads OmniDim already held still get dialled, and each no-answer books a new retry
+  // (a minute later: OmniDim may book the retry after it sends this; its first retry is 20 min out)
+  if (!c.enabled) setTimeout(() => cancelRetries().then((n) => n && console.log(`[ai] off: cancelled ${n} OmniDim retries`))
+    .catch((e) => console.error(`[ai] off: cancel retries failed: ${(e as Error).message}`)), 60_000).unref();
   await saveAiCall(p, leadId).catch((e) => console.error(`[ai] call ${callId} not saved to calls: ${(e as Error).message}`));
   // the history card plays this saved copy (R2, seekable), not OmniDim's link
   const callRow: string | null = (await pool.query("SELECT id FROM calls WHERE source_file_key = $1", [`omnidim/${callId}`])).rows[0]?.id ?? null;

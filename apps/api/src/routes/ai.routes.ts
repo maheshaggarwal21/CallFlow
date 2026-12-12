@@ -9,7 +9,7 @@ import { requirePermission } from "../middleware/requirePermission";
 import { isMobile, pickTarget } from "../lib/ai/rules";
 import { phone10 } from "../lib/crm/phone";
 import { aiConfig, handBack, handleWebhook, HANDOFF_MSG, liveHandoff, loadAiSettings, sendBooking, summary, type AiSaved } from "../services/aiCalls.service";
-import { omnidimMock, setCampaignHours } from "../services/omnidim.service";
+import { omnidimMock, setAgentLive, setCampaignHours } from "../services/omnidim.service";
 import { listTemplates, watiConfigured, watiDryRun } from "../services/wati.service";
 import pool from "../db/pool";
 
@@ -135,6 +135,11 @@ router.put("/settings", requireAuth, requireOwner, async (req, res) => {
     .then((n) => console.log(`[ai] switched off: ${n} lead(s) handed back`))
     .catch((e) => console.error(`[ai] switch-off hand back failed: ${(e as Error).message}`));
   // every save, so a failed one is fixed by saving again
+  try { await setAgentLive(v.enabled); } catch (e) {
+    console.error(`[ai] agent number/transfer not switched ${v.enabled ? "on" : "off"}: ${(e as Error).message}`);
+    const message = `Saved, but OmniDim's number and transfer could not be switched ${v.enabled ? "on" : "off"}. Try saving again.`;
+    return res.status(502).json({ error: message, message });
+  }
   try { await setCampaignHours(v.start, v.end); } catch (e) {
     console.error(`[ai] campaign hours not set: ${(e as Error).message}`);
     const message = "Saved, but OmniDim's calling hours could not be changed. Try saving again.";

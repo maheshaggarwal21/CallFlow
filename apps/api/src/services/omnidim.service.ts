@@ -1,6 +1,7 @@
 /**
- * OmniDim (the voice agent that calls new leads; client, 1 Dec 2026). Never anything that edits the agent: add a contact
- * to the dynamic campaign, cancel its retries, set its daily hours (from the AI settings), read the account balance.
+ * OmniDim (the voice agent that calls new leads; client, 1 Dec 2026). Add a contact to the dynamic campaign, cancel its
+ * retries, set its daily hours (from the AI settings), read the account balance. The only agent edit: transfer on/off
+ * and its number attached/detached with the AI switch (setAgentLive), never the prompt.
  *   POST {OMNIDIM_API_BASE}/calls/bulk_call/{campaign_id}/add_contact   { to_number, custom_variables, metadata }
  *   GET  {OMNIDIM_API_BASE}/account/balance
  * Mock mode whenever OMNIDIM_API_KEY is unset: nothing goes over the network, the payload is logged.
@@ -57,7 +58,23 @@ export async function setCampaignHours(start: string, end: string): Promise<void
   }) });
 }
 
-export type Balance = { usd: number; minutes: number; rate: number; auto_recharge: boolean; usage_based: boolean };
+/**
+ * AI calling switched off (client, 12 Dec 2026): customers calling the AI number back still got the agent, and its own
+ * transfer list put them through. Off = the number is detached from the agent (no one answers) and transfer is off;
+ * on = attached again with transfer on. The transfer numbers are kept: only `enabled` changes.
+ */
+export async function setAgentLive(on: boolean): Promise<void> {
+  const agent = Number(process.env.OMNIDIM_AGENT_ID || 286468), phoneId = Number(process.env.OMNIDIM_PHONE_NUMBER_ID || 8777);
+  if (omnidimMock()) return console.log(`[omnidim:mock] agent ${agent} live=${on}`);
+  const a = await call(`/agents/${agent}`);
+  const options = a.transfer_options ?? a.agent?.transfer_options;
+  if (!Array.isArray(options) || !options.length) throw new Error("the agent's transfer numbers could not be read");
+  if (!!(a.is_transfer_enabled ?? a.agent?.is_transfer_enabled) !== on)
+    await call(`/agents/${agent}`, { method: "PUT", body: JSON.stringify({ transfer: { enabled: on, transfer_options: options } }) });
+  await call(`/phone_number/${on ? "attach" : "detach"}`, { method: "POST", body: JSON.stringify(on ? { phone_number_id: phoneId, agent_id: agent } : { phone_number_id: phoneId }) });
+}
+
+export type Balance ={ usd: number; minutes: number; rate: number; auto_recharge: boolean; usage_based: boolean };
 export async function getBalance(): Promise<Balance | null> {
   if (omnidimMock()) return null;
   const d = await call("/account/balance");
