@@ -98,7 +98,7 @@ router.post("/employee/login", employeeLoginLimiter, async (req, res) => {
     .refine((b) => !!b.line_id !== !!b.wfh).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: "Fill in every step", message: "Fill in every step" });
   if (p.data.wfh && !wfhOpen()) {
-    const m = `Work from home opens at ${WFH_FROM} (5:30 pm). Until then, pick your office and calling number.`;
+    const m = `Work from home opens at ${WFH_FROM} (5:30 pm), and all day on Sunday. Until then, pick your office and calling number.`;
     return res.status(400).json({ error: m, message: m });
   }
   const jwtSecret = process.env.JWT_SECRET;
