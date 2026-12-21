@@ -30,9 +30,8 @@ const OUTCOME_TEXT: Record<string, string> = {
   member_no_answer: "Your panel didn't answer", member_declined: "You declined the call", canceled: "Call cancelled",
   transferred: "Call transferred", failed: "Call failed",
 };
-// how much louder the lead's voice plays (the extension applies it with a limiter); remembered per laptop
-const VOLUMES = [["1", "Normal"], ["2.5", "Loud"], ["3.5", "Louder"]] as const;
-const savedVolume = () => { try { return localStorage.getItem("cf-call-volume") || "2.5"; } catch { return "2.5"; } };
+// the lead's voice volume, 25 %–400 % (the extension applies it with a limiter); remembered per laptop
+const savedVolume = () => { try { const v = Number(localStorage.getItem("cf-call-volume")); return v >= 0.25 && v <= 4 ? v : 2.5; } catch { return 2.5; } };
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export default function CallDock() {
@@ -49,12 +48,12 @@ export default function CallDock() {
   const talkStart = useRef<number | null>(null);
   const [extension, setExtension] = useState(false);
   const hungUp = useRef(false);
-  const [volume, setVolume] = useState("2.5");
+  const [volume, setVolume] = useState(2.5);
   useEffect(() => setVolume(savedVolume()), []);
-  const changeVolume = (v: string) => {
+  const changeVolume = (v: number) => {
     setVolume(v);
-    try { localStorage.setItem("cf-call-volume", v); } catch { /* private window */ }
-    tellPanel({ kind: "volume", gain: Number(v) });
+    try { localStorage.setItem("cf-call-volume", String(v)); } catch { /* private window */ }
+    tellPanel({ kind: "volume", gain: v });
   };
 
   const tellPanel = (msg: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ source: "callflow", ...msg }, PANEL);
@@ -65,7 +64,7 @@ export default function CallDock() {
     if (starting.current || (call && call.state !== "ended" && call.state !== "failed_to_start")) return;
     starting.current = true;
     setLead(l); setCall(null); setError(""); setMuted(false); talkStart.current = null; hungUp.current = false;
-    tellPanel({ kind: "expect-call", seconds: 90, gain: Number(savedVolume()) }); // the extension answers our call in the panel at once
+    tellPanel({ kind: "expect-call", seconds: 90, gain: savedVolume() }); // the extension answers our call in the panel at once
     try {
       const r = await api.post<{ call_id: string; state: string }>("/crm/calls", { lead_id: l.id });
       setCall({ id: r.call_id, lead_id: l.id, state: r.state, outcome: null, duration_sec: null, created_at: new Date().toISOString() });
@@ -170,11 +169,10 @@ export default function CallDock() {
               )}
               {live && call?.state !== "hanging_up" && (
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: R.mute }}>
-                  Lead&apos;s volume
-                  <select value={volume} onChange={(e) => changeVolume(e.target.value)}
-                    style={{ flex: 1, height: 30, borderRadius: 8, border: `1px solid ${R.line}`, background: R.card, color: R.ink, fontFamily: "inherit", fontSize: 13 }}>
-                    {VOLUMES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                  </select>
+                  <span style={{ whiteSpace: "nowrap" }}>Lead&apos;s volume</span>
+                  <input type="range" min={0.25} max={4} step={0.25} value={volume} aria-label="Lead's volume"
+                    onChange={(e) => changeVolume(Number(e.target.value))} style={{ flex: 1, accentColor: R.good }} />
+                  <span style={{ width: 40, textAlign: "right", fontVariantNumeric: "tabular-nums", color: R.ink, fontWeight: 600 }}>{Math.round(volume * 100)}%</span>
                 </label>
               )}
               {ended && (
