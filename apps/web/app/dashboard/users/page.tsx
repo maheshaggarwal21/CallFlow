@@ -186,7 +186,7 @@ const num = (v: string) => (v.trim() === "" ? 0 : Number(v));
 const NEW_TEAM = "__new_team__";
 
 function UserForm({ user, isSelf, onClose, onSaved }: { user: Employee | null; isSelf: boolean; onClose: () => void; onSaved: (created?: Employee) => void }) {
-  const { isOwner, can } = useAuth();
+  const { isOwner, can, role: myRole } = useAuth();
   const { data: teamsData, mutate: reloadTeams } = useSWR<TeamsResponse>(can("teams") || can("users") ? "/teams" : null, fetcher);
   const [newTeam, setNewTeam] = useState<{ name: string; location: string; err: string; busy: boolean } | null>(null);
   const [f, setF] = useState({
@@ -363,7 +363,7 @@ function UserForm({ user, isSelf, onClose, onSaved }: { user: Employee | null; i
                   {RANKS.filter((r) => isOwner || r.role !== "owner" || f.role === "owner").map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
                 </select>
               </Field>
-              {AGENTIVE_ENABLED && isOwner && user && (
+              {AGENTIVE_ENABLED && user && (isOwner || (myRole === "admin" && user.role === "employee")) && (
                 <Field label="Agentive seat" sub="who they call as"><AgentiveSeat employeeId={user.id} input={input} hint={hint} /></Field>
               )}
               <CallFlowId id={user?.id} />

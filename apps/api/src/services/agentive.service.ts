@@ -59,6 +59,17 @@ async function memberOf(employeeId: string): Promise<Member | null> {
 // ── Linking a CallFlow user to an Agentive seat (Users form, Super Admin; client, 22 Dec 2026) ──
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
+const RANK: Record<string, number> = { owner: 3, admin: 2, employee: 1 };
+
+/** Who may set a user's seat: the Super Admin for anyone; an Admin only for a rank below their own (a User). */
+export async function assertCanManageSeat(actor: { sub: string; role: string }, employeeId: string) {
+  if (actor.role === "owner") return;
+  if (actor.role !== "admin") throw new CrmError(403, "Only an Admin or Super Admin can change this.");
+  const { rows: [target] } = await pool.query("SELECT role FROM employees WHERE id = $1", [employeeId]);
+  if (!target) throw new CrmError(404, "User not found");
+  if ((RANK[target.role] ?? 1) >= RANK.admin) throw new CrmError(403, "You can set this only for a User, not for an Admin or Super Admin.");
+}
+
 /** The Agentive seats, who holds each, this user's current link (saved or by email) and a same-name suggestion. */
 export async function seatsFor(employeeId: string) {
   const list = await listMembers();
