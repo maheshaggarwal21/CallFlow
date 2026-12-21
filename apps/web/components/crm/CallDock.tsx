@@ -137,7 +137,16 @@ export default function CallDock() {
       <div style={{ position: "fixed", right: 16, bottom: lead ? 300 : 60, zIndex: 60, width: 420, overflow: "hidden",
         height: showPanel ? `min(680px, calc(100vh - ${(lead ? 300 : 60) + 64}px))` : 0,
         borderRadius: 12, boxShadow: showPanel ? "0 12px 40px rgba(43,33,24,.25)" : "none", background: R.card }}>
-        <iframe ref={frame} src={`${PANEL}/`} title="Agentive panel" allow="microphone; autoplay" style={{ width: 420, height: "100%", minHeight: 360, border: 0 }} />
+        {/* a slim bar over the panel: ⌄ slides it down out of the way (it stays signed in) */}
+        <div style={{ height: 34, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px 0 14px",
+          background: R.espresso, color: "#fff", fontSize: 12.5, fontWeight: 700 }}>
+          <span>Agentive panel</span>
+          <button onClick={() => setShowPanel(false)} title="Minimise" aria-label="Minimise the Agentive panel"
+            style={{ background: "transparent", border: 0, color: "#fff", cursor: "pointer", padding: "4px 8px", display: "grid", placeItems: "center" }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        </div>
+        <iframe ref={frame} src={`${PANEL}/`} title="Agentive panel" allow="microphone; autoplay" style={{ width: 420, height: "calc(100% - 34px)", minHeight: 360, border: 0, display: "block" }} />
       </div>
 
       <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 61, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>

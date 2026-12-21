@@ -14,6 +14,7 @@ import { WatiIcon, WhatsAppIcon } from "@/components/ui/WABtn";
 import { Btn, CodeChip, Modal, TimesBadge, inputStyle, labelStyle } from "./kit";
 import { Card, History, Snapshot } from "./History";
 import { Icon } from "./icons";
+import { AGENTIVE_ENABLED, callLead } from "./CallDock";
 
 const HEARTBEAT_MS = 60_000;
 const IDLE_MS = 2 * 60_000;
@@ -126,12 +127,17 @@ function DrawerBody({ leadId, presetCode, onClose, onSaved, isOwner, expanded, o
         {/* Client, 8 Nov: WhatsApp top right; the number lives in Basic details; no Close button
             (a click on the empty area around the pop-up, or Esc, closes it) */}
         {/* Client, 12 Nov: WATI beside WhatsApp, opening this number's chat in WATI */}
+        {/* Client, 22 Dec: Call (Agentive) first, beside WATI and WhatsApp */}
+        {AGENTIVE_ENABLED && <button type="button" className="crm-btn" title="Call this lead" onClick={() => callLead({ id: d.lead.id, name: d.lead.name, phone10: d.lead.phone10 })}
+          style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center", background: R.good, color: "#fff", border: 0, borderRadius: 12,
+            padding: "10px 18px", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>
+          <Icon name="phone" size={17} />Call</button>}
         {watiOn && <button type="button" className="crm-btn" title="Open this chat in WATI" onClick={() => { setWatiErr(""); openWati(d.lead.id).then((hint) => hint && setWatiErr(hint)).catch((e) => setWatiErr((e as Error).message)); }}
-          style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center", background: "#fff", color: "#1d1d1b", border: `1px solid ${R.line}`, borderRadius: 12,
+          style={{ marginLeft: AGENTIVE_ENABLED ? 0 : "auto", display: "inline-flex", gap: 8, alignItems: "center", background: "#fff", color: "#1d1d1b", border: `1px solid ${R.line}`, borderRadius: 12,
             padding: "9px 18px", fontWeight: 800, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>
           <WatiIcon size={22} />wati</button>}
         <a href={`https://wa.me/91${d.lead.phone10}`} target="_blank" rel="noopener noreferrer" className="crm-btn" title="Chat on WhatsApp"
-          style={{ ...(watiOn ? {} : { marginLeft: "auto" }), display: "inline-flex", gap: 8, alignItems: "center", background: "#25D366", color: "#fff", borderRadius: 12,
+          style={{ ...(watiOn || AGENTIVE_ENABLED ? {} : { marginLeft: "auto" }), display: "inline-flex", gap: 8, alignItems: "center", background: "#25D366", color: "#fff", borderRadius: 12,
             padding: "10px 18px", fontWeight: 800, fontSize: 14, textDecoration: "none", boxShadow: "0 8px 18px -10px rgba(37,211,102,.9)" }}>
           <WhatsAppIcon size={18} />WhatsApp</a>
       </header>
