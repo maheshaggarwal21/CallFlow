@@ -28,6 +28,8 @@ import { startUploadWatch } from "./services/uploadWatch.service";
 import { startDayCloser } from "./services/pay.service";
 import { startPaidLeads } from "./services/paidLeads.service";
 import payRoutes from "./routes/pay.routes";
+import { callsRouter as agentiveCalls, webhookRouter as agentiveWebhook } from "./routes/agentive.routes";
+import { agentiveEnabled, startAgentiveJobs } from "./services/agentive.service";
 
 dotenv.config();
 
@@ -71,6 +73,9 @@ app.use(
     credentials: true,
   })
 );
+// Agentive's signed webhook needs the raw bytes, so it is mounted before the JSON parser (client, 22 Dec 2026)
+const AGENTIVE_ON = agentiveEnabled() && process.env.CRM_ENABLED === "true";
+if (AGENTIVE_ON) app.use("/api/v1/agentive", agentiveWebhook);
 app.use(express.json({ limit: "10mb" }));
 app.use(cookieParser());
 app.use(
@@ -101,6 +106,8 @@ app.use("/api/v1/pay", payRoutes);
 // CRM (lead follow-up) is off unless switched on per environment, so merging the
 // code exposes nothing until its migrations have run.
 const CRM_ENABLED = process.env.CRM_ENABLED === "true";
+// calls from the CRM through Agentive (client, 22 Dec 2026); before crmRoutes so /crm/calls reaches it
+if (AGENTIVE_ON) app.use("/api/v1/crm/calls", agentiveCalls);
 if (CRM_ENABLED) app.use("/api/v1/crm", crmRoutes);
 // after-5pm AI calls (client, 1 Dec 2026): OmniDim's tool + webhook; off until AI_AFTER5PM_ENABLED=true
 if (CRM_ENABLED) app.use("/api/v1/ai", aiRoutes);
@@ -135,4 +142,10 @@ app.listen(port, () => {
   if (process.env.NODE_ENV === "production" && CRM_ENABLED) startAiJobs();
   // a school-site payment marks its lead Joined (client, 6 Dec 2026)
   if (process.env.NODE_ENV === "production" && CRM_ENABLED) startPaidLeads();
+  if (AGENTIVE_ON) {
+    const missing = ["AGENTIVE_API_KEY", "AGENTIVE_SECRET_KEY"].filter((k) => !process.env[k]);
+    if ((process.env.AGENTIVE_WEBHOOK_SECRET ?? "").length < 32) missing.push("AGENTIVE_WEBHOOK_SECRET (32+ chars)");
+    if (missing.length) console.error(`[agentive] ENABLED but missing: ${missing.join(", ")}`);
+    startAgentiveJobs();
+  }
 });

@@ -15,7 +15,7 @@
  * An object still referenced by a call INSIDE the window is never deleted, even
  * if its folder date is old — fixClockDrift.ts corrects `called_at` but leaves
  * the R2 path at the PBX's wrong date, so folder date alone isn't trusted.
- * Only keys under `korecall/` are ever touched.
+ * Only keys under `korecall/` and `agentive/` (Agentive call recordings, deleted by their calls row only) are ever touched.
  *
  * ── Usage ───────────────────────────────────────────────────────────────────
  *   node dist/retention.js              # dry run: reports, deletes nothing
@@ -41,7 +41,8 @@ import {
 import pool from "./db/pool";
 import { planDeletions } from "./lib/retentionPlan";
 
-const PREFIX = "korecall/";
+// Agentive call recordings follow the same 90 days (client, 22 Dec 2026); they are always referenced by a calls row
+const PREFIXES = ["korecall/", "agentive/"];
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const BATCH = 1000; // DeleteObjects limit
 
@@ -66,14 +67,16 @@ function istDay(d: Date): string {
 
 async function listAll(s3: S3Client, bucket: string): Promise<_Object[]> {
   const out: _Object[] = [];
-  let token: string | undefined;
-  do {
-    const page = await s3.send(
-      new ListObjectsV2Command({ Bucket: bucket, Prefix: PREFIX, ContinuationToken: token })
-    );
-    out.push(...(page.Contents ?? []));
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
+  for (const prefix of PREFIXES) {
+    let token: string | undefined;
+    do {
+      const page = await s3.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token })
+      );
+      out.push(...(page.Contents ?? []));
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+  }
   return out;
 }
 
@@ -101,7 +104,7 @@ async function main() {
   // CRM migration hasn't reached yet (the flag is then simply false).
   const rowsSql = (cmp: string) =>
     `SELECT audio_storage_key AS key, COALESCE((to_jsonb(calls) ->> 'keep_audio')::boolean, false) AS keep
-     FROM calls WHERE called_at ${cmp} $1 AND audio_storage_key LIKE 'korecall/%'`;
+     FROM calls WHERE called_at ${cmp} $1 AND (audio_storage_key LIKE 'korecall/%' OR audio_storage_key LIKE 'agentive/%')`;
   const [objects, oldRes, newRes] = await Promise.all([
     listAll(s3, bucket),
     pool.query(rowsSql("<"), [cutoff.toISOString()]),

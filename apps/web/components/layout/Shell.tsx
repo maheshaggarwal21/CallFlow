@@ -8,6 +8,7 @@ import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import IdleLogout from "@/components/layout/IdleLogout";
 import OfficeAlert from "@/components/layout/OfficeAlert";
+import CallDock from "@/components/crm/CallDock";
 
 export default function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -22,6 +23,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <main className="cf-main">{children}</main>
         <IdleLogout />
         <OfficeAlert />
+        <CallDock />
       </div>
     </>
   );

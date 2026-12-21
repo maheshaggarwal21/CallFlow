@@ -11,6 +11,7 @@ import { aiHolding, amountInput, leadAmount, DUE_WINDOW_MS, groupPhone, openWati
 import { WatiIcon, WhatsAppIcon } from "@/components/ui/WABtn";
 import { CodeChip, Tag, tdStyle, thStyle } from "./kit";
 import { Icon } from "./icons";
+import { AGENTIVE_ENABLED, callLead } from "./CallDock";
 
 export type SortState = { sort: string; dir: "asc" | "desc" };
 
@@ -219,6 +220,8 @@ export default function LeadTable({ rows, onOpen, now, meId, sort, onSort, start
                   </span> : <span style={{ color: "#c2b39c" }}>—</span>}</td>
                 <td className="crm-sticky" style={td({ whiteSpace: "nowrap" })} onClick={(e) => e.stopPropagation()}>
                   <span style={{ display: "inline-flex", gap: 4 }}>
+                    {AGENTIVE_ENABLED && <button className="crm-btn" style={{ ...actBtn, color: R.good }} title="Call this lead" aria-label={`Call ${l.name}`}
+                      onClick={() => callLead({ id: l.id, name: l.name, phone10: l.phone10 })}><Icon name="phone" size={14} /></button>}
                     <a className="crm-btn" style={{ ...actBtn, color: "#1fa855" }} href={`https://wa.me/91${l.phone10}`} target="_blank" rel="noopener noreferrer"
                       title="Chat on WhatsApp" aria-label={`WhatsApp ${l.name}`}><WhatsAppIcon size={15} /></a>
                     {watiOn && <button className="crm-btn" style={actBtn} title="Open this chat in WATI" aria-label={`Open ${l.name} in WATI`}

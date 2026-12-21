@@ -134,6 +134,12 @@ function LeadsBoard() {
   useEffect(() => { const t = setTimeout(() => setF((x) => (x.q === q ? x : { ...x, q })), 300); return () => clearTimeout(t); }, [q]);
   // Deep link: /dashboard/crm?lead=<id>
   useEffect(() => { const id = new URLSearchParams(window.location.search).get("lead"); if (id) setOpen(id); }, []);
+  // the call box's "Save outcome" (CallDock) opens the lead form
+  useEffect(() => {
+    const on = (e: Event) => setOpen((e as CustomEvent<string>).detail);
+    window.addEventListener("cf-open-lead", on);
+    return () => window.removeEventListener("cf-open-lead", on);
+  }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 4000); return () => clearTimeout(t); }, [toast]);
 
   const { data: cfg } = useSWR<CrmConfig>("/crm/config", fetcher);
