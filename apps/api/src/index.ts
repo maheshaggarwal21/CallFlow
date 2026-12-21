@@ -28,7 +28,7 @@ import { startUploadWatch } from "./services/uploadWatch.service";
 import { startDayCloser } from "./services/pay.service";
 import { startPaidLeads } from "./services/paidLeads.service";
 import payRoutes from "./routes/pay.routes";
-import { callsRouter as agentiveCalls, webhookRouter as agentiveWebhook } from "./routes/agentive.routes";
+import { callsRouter as agentiveCalls, seatsRouter as agentiveSeats, webhookRouter as agentiveWebhook } from "./routes/agentive.routes";
 import { agentiveEnabled, startAgentiveJobs } from "./services/agentive.service";
 
 dotenv.config();
@@ -107,6 +107,7 @@ app.use("/api/v1/pay", payRoutes);
 // code exposes nothing until its migrations have run.
 const CRM_ENABLED = process.env.CRM_ENABLED === "true";
 // calls from the CRM through Agentive (client, 22 Dec 2026); before crmRoutes so /crm/calls reaches it
+if (AGENTIVE_ON) app.use("/api/v1/crm/calls", agentiveSeats);
 if (AGENTIVE_ON) app.use("/api/v1/crm/calls", agentiveCalls);
 if (CRM_ENABLED) app.use("/api/v1/crm", crmRoutes);
 // after-5pm AI calls (client, 1 Dec 2026): OmniDim's tool + webhook; off until AI_AFTER5PM_ENABLED=true

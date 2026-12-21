@@ -25,19 +25,6 @@ callsRouter.post("/", async (req, res) => {
   return res.status(201).json(await startCall(p.data.lead_id, me));
 });
 
-// Users form (Super Admin): which Agentive seat a user calls from. Before /:id so "seats" isn't read as a call id.
-callsRouter.get("/seats/:employeeId", async (req, res) => {
-  if (!uuid.safeParse(req.params.employeeId).success) throw new CrmError(404, "User not found");
-  await assertCanManageSeat(user(req), req.params.employeeId);
-  return res.json(await seatsFor(req.params.employeeId));
-});
-callsRouter.put("/seats/:employeeId", async (req, res) => {
-  const p = z.object({ member_id: z.number().int().positive().nullable() }).safeParse(req.body);
-  if (!uuid.safeParse(req.params.employeeId).success || !p.success) throw new CrmError(400, "member_id must be a seat number or null");
-  await assertCanManageSeat(user(req), req.params.employeeId);
-  return res.json(await linkSeat(req.params.employeeId, p.data.member_id));
-});
-
 callsRouter.get("/:id", async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) throw new CrmError(404, "Call not found");
   return res.json(await getCall(req.params.id, user(req)));
@@ -46,6 +33,27 @@ callsRouter.get("/:id", async (req, res) => {
 callsRouter.post("/:id/:action(hangup|hold|unhold)", async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) throw new CrmError(404, "Call not found");
   return res.json(await control(req.params.id, user(req), req.params.action as "hangup" | "hold" | "unhold"));
+});
+
+// Agentive seat ↔ CallFlow user: this is user administration (the Users form), so it is gated by the Users tab,
+// NOT the Leads tab. assertCanManageSeat then limits an Admin to ranks below them. Mounted at the same base as
+// callsRouter but registered first, so /seats/* never reaches the Leads-gated router.
+export const seatsRouter = Router();
+seatsRouter.use(requireAuth, requirePermission("users"));
+seatsRouter.get("/seats/:employeeId", async (req, res) => {
+  if (!uuid.safeParse(req.params.employeeId).success) throw new CrmError(404, "User not found");
+  await assertCanManageSeat(user(req), req.params.employeeId);
+  return res.json(await seatsFor(req.params.employeeId));
+});
+seatsRouter.put("/seats/:employeeId", async (req, res) => {
+  const p = z.object({ member_id: z.number().int().positive().nullable() }).safeParse(req.body);
+  if (!uuid.safeParse(req.params.employeeId).success || !p.success) throw new CrmError(400, "member_id must be a seat number or null");
+  await assertCanManageSeat(user(req), req.params.employeeId);
+  return res.json(await linkSeat(req.params.employeeId, p.data.member_id));
+});
+seatsRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof CrmError) return res.status(err.status).json({ error: err.message, message: err.message, ...err.extra });
+  return next(err);
 });
 
 callsRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
