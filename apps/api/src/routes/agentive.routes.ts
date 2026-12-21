@@ -39,13 +39,15 @@ callsRouter.post("/:id/:action(hangup|hold|unhold)", async (req, res) => {
 // NOT the Leads tab. assertCanManageSeat then limits an Admin to ranks below them. Mounted at the same base as
 // callsRouter but registered first, so /seats/* never reaches the Leads-gated router.
 export const seatsRouter = Router();
-seatsRouter.use(requireAuth, requirePermission("users"));
-seatsRouter.get("/seats/:employeeId", async (req, res) => {
+// Gate PER ROUTE, not with a path-less use(): this router is mounted at the same base as the Leads-gated calls
+// router, so a non-seat request (/ready, start a call, …) must pass THROUGH without hitting the Users-tab gate.
+const usersGate = [requireAuth, requirePermission("users")] as const;
+seatsRouter.get("/seats/:employeeId", ...usersGate, async (req, res) => {
   if (!uuid.safeParse(req.params.employeeId).success) throw new CrmError(404, "User not found");
   await assertCanManageSeat(user(req), req.params.employeeId);
   return res.json(await seatsFor(req.params.employeeId));
 });
-seatsRouter.put("/seats/:employeeId", async (req, res) => {
+seatsRouter.put("/seats/:employeeId", ...usersGate, async (req, res) => {
   const p = z.object({ member_id: z.number().int().positive().nullable() }).safeParse(req.body);
   if (!uuid.safeParse(req.params.employeeId).success || !p.success) throw new CrmError(400, "member_id must be a seat number or null");
   await assertCanManageSeat(user(req), req.params.employeeId);
