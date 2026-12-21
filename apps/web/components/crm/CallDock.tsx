@@ -132,9 +132,12 @@ export default function CallDock() {
   return (
     <>
       {/* the rep's Agentive panel: hidden, but loaded all day so it stays signed in and can ring */}
-      <div style={{ position: "fixed", right: 16, bottom: lead ? 196 : 16, zIndex: 60, width: 420, height: showPanel ? 640 : 0, overflow: "hidden",
+      {/* shown: fits between CallFlow's top bar (52 px) and the call box / Hide button, so its top (where Agentive asks
+          for the microphone) is never off-screen */}
+      <div style={{ position: "fixed", right: 16, bottom: lead ? 300 : 60, zIndex: 60, width: 420, overflow: "hidden",
+        height: showPanel ? `min(680px, calc(100vh - ${(lead ? 300 : 60) + 64}px))` : 0,
         borderRadius: 12, boxShadow: showPanel ? "0 12px 40px rgba(43,33,24,.25)" : "none", background: R.card }}>
-        <iframe ref={frame} src={`${PANEL}/`} title="Agentive panel" allow="microphone; autoplay" style={{ width: 420, height: 640, border: 0 }} />
+        <iframe ref={frame} src={`${PANEL}/`} title="Agentive panel" allow="microphone; autoplay" style={{ width: 420, height: "100%", minHeight: 360, border: 0 }} />
       </div>
 
       <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 61, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
