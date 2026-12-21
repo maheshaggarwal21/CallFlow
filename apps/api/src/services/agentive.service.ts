@@ -56,6 +56,36 @@ async function memberOf(employeeId: string): Promise<Member | null> {
   return list.find((m) => e.agentive_member_id ? m.id === e.agentive_member_id : m.email?.toLowerCase() === String(e.email ?? "").toLowerCase()) ?? null;
 }
 
+// ── Linking a CallFlow user to an Agentive seat (Users form, Super Admin; client, 22 Dec 2026) ──
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The Agentive seats, who holds each, this user's current link (saved or by email) and a same-name suggestion. */
+export async function seatsFor(employeeId: string) {
+  const list = await listMembers();
+  const { rows } = await pool.query("SELECT id, name, email, agentive_member_id FROM employees WHERE status = 'active' OR id = $1", [employeeId]);
+  const me = rows.find((r) => r.id === employeeId);
+  if (!me) throw new CrmError(404, "User not found");
+  const holder = (m: Member) => rows.find((r) => r.agentive_member_id === m.id)
+    ?? rows.find((r) => !r.agentive_member_id && norm(r.email) && norm(r.email) === norm(m.email));
+  const seats = list.map((m) => { const h = holder(m); return { id: m.id, name: m.name, email: m.email, taken_by: h && h.id !== employeeId ? h.name : null }; });
+  const mine = list.find((m) => holder(m)?.id === employeeId);
+  const current = mine ? { member_id: mine.id, how: me.agentive_member_id ? "saved" : "email" } : null;
+  const suggested = current ? null : seats.find((s) => !s.taken_by && norm(s.name) === norm(me.name))?.id ?? null;
+  return { seats, current, suggested };
+}
+
+/** Save (or clear) the seat on a user. A seat belongs to one person: refused when another user holds it. */
+export async function linkSeat(employeeId: string, memberId: number | null) {
+  if (memberId !== null) {
+    const s = await seatsFor(employeeId);
+    const seat = s.seats.find((x) => x.id === memberId);
+    if (!seat) throw new CrmError(400, "That Agentive seat doesn't exist");
+    if (seat.taken_by) throw new CrmError(409, `That seat is already ${seat.taken_by}'s`);
+  }
+  await pool.query("UPDATE employees SET agentive_member_id = $2 WHERE id = $1", [employeeId, memberId]);
+  return seatsFor(employeeId);
+}
+
 const NOT_RINGABLE: Record<string, string> = {
   no_device: "Your Agentive panel is not signed in. Open it in CallFlow and sign in.",
   offline: "You are Offline in Agentive. Set yourself Available.",

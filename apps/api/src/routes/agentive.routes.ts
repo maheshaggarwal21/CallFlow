@@ -3,7 +3,8 @@ import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/requirePermission";
 import { CrmError } from "../services/crm.service";
-import { control, getCall, handleWebhook, ready, startCall, verifySignature } from "../services/agentive.service";
+import { control, getCall, handleWebhook, linkSeat, ready, seatsFor, startCall, verifySignature } from "../services/agentive.service";
+import { requireOwner } from "../middleware/requireOwner";
 
 // Mounted at /api/v1/crm/calls (rep routes) and /api/v1/agentive (Agentive's webhook) only when AGENTIVE_ENABLED=true.
 export const callsRouter = Router();
@@ -23,6 +24,17 @@ callsRouter.post("/", async (req, res) => {
   if (Date.now() - (lastStart.get(me.sub) ?? 0) < 3_000) throw new CrmError(429, "One moment, the call is starting.");
   lastStart.set(me.sub, Date.now());
   return res.status(201).json(await startCall(p.data.lead_id, me));
+});
+
+// Users form (Super Admin): which Agentive seat a user calls from. Before /:id so "seats" isn't read as a call id.
+callsRouter.get("/seats/:employeeId", requireOwner, async (req, res) => {
+  if (!uuid.safeParse(req.params.employeeId).success) throw new CrmError(404, "User not found");
+  return res.json(await seatsFor(req.params.employeeId));
+});
+callsRouter.put("/seats/:employeeId", requireOwner, async (req, res) => {
+  const p = z.object({ member_id: z.number().int().positive().nullable() }).safeParse(req.body);
+  if (!uuid.safeParse(req.params.employeeId).success || !p.success) throw new CrmError(400, "member_id must be a seat number or null");
+  return res.json(await linkSeat(req.params.employeeId, p.data.member_id));
 });
 
 callsRouter.get("/:id", async (req, res) => {

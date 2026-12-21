@@ -8,6 +8,8 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { C } from "@/lib/colors";
 import { api, fetcher } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
+import AgentiveSeat from "@/components/users/AgentiveSeat";
+import { AGENTIVE_ENABLED } from "@/components/crm/CallDock";
 import { EXTRA_PERMISSIONS, RANKS, TABS, rankLabel } from "@/lib/tabs";
 import { Avatar, EyeButton, S } from "@/components/salary/kit";
 import DaysView from "@/components/salary/DaysView";
@@ -361,6 +363,9 @@ function UserForm({ user, isSelf, onClose, onSaved }: { user: Employee | null; i
                   {RANKS.filter((r) => isOwner || r.role !== "owner" || f.role === "owner").map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
                 </select>
               </Field>
+              {AGENTIVE_ENABLED && isOwner && user && (
+                <Field label="Agentive seat" sub="who they call as"><AgentiveSeat employeeId={user.id} input={input} hint={hint} /></Field>
+              )}
               <CallFlowId id={user?.id} />
             </div>
           </Section>
