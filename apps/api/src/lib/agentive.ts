@@ -32,10 +32,11 @@ export type DialerSettings = {
   min_gap_min: number;                        // the same number is not served again within this many minutes
   pool: "shared" | "mine";                    // shared = unassigned leads + the rep's own; mine = only the rep's own
   include_new: boolean; include_retry: boolean; include_callback: boolean;
+  skip_codes: string[];                       // leads whose current status code is one of these are never dialled (e.g. ["N"])
 };
 export const DEFAULT_DIALER: DialerSettings = {
   enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true,
+  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true, skip_codes: [],
 };
 
 const IST_MS = 330 * 60_000;

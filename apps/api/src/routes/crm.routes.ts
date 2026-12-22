@@ -314,6 +314,7 @@ const VALUE_SCHEMAS: Record<string, ZodTypeAny> = {
     enabled: z.boolean(), auto_advance: z.boolean(), countdown_sec: z.number().int().min(3).max(30), start: hhmm, end: hhmm,
     max_per_hour: z.number().int().min(1).nullable(), max_per_day: z.number().int().min(1).nullable(), min_gap_min: z.number().int().min(0).max(1440),
     pool: z.enum(["shared", "mine"]), include_new: z.boolean(), include_retry: z.boolean(), include_callback: z.boolean(),
+    skip_codes: z.array(z.string().regex(CODE_RE, "Code must be one capital letter")).max(40),
   }).refine((v) => v.start < v.end, "Dialer hours must start before they end"),
   retry_rules: z.object({ invalid: z.object({ never: z.boolean() }), max_attempts: z.number().int().min(0).max(50) }), // 0 = never drop
   codes: z.record(z.string().regex(CODE_RE, "Code must be one capital letter"), codeSetting)

@@ -12,7 +12,7 @@ import { CODE_LETTERS, codeList, type Code, type CodeMeta, type CodeSetting, typ
 import { useCrmMe } from "@/hooks/useCrmMe";
 import ColorPalette, { ColorChip } from "@/components/crm/ColorPalette";
 import { AGENTIVE_ENABLED } from "@/components/crm/CallDock";
-import { Btn, CRM_CSS, HeaderBand, NoAccess, inputStyle, tdStyle, thStyle } from "@/components/crm/kit";
+import { Btn, CRM_CSS, CodeChip, HeaderBand, NoAccess, inputStyle, tdStyle, thStyle } from "@/components/crm/kit";
 
 type Settings = { values: Record<string, any> };
 
@@ -32,7 +32,7 @@ export default function CrmSettingsPage() {
           <Statuses codes={data.values.codes} onSaved={() => mutate()} />
           <PayStatuses codes={data.values.pay_codes ?? {}} onSaved={() => mutate()} />
         </div>}
-      {allowed && data && AGENTIVE_ENABLED && <DialerPanel stored={data.values.dialer} onSaved={() => mutate()} />}
+      {allowed && data && AGENTIVE_ENABLED && <DialerPanel stored={data.values.dialer} codes={data.values.codes ?? {}} onSaved={() => mutate()} />}
       {allowed && <UserColors />}
       {allowed && <AiPanel />}
     </div>
@@ -314,11 +314,11 @@ function UserColors() {
 
 // The Agentive progressive dialer (client, 22 Dec 2026). Same defaults as DEFAULT_DIALER in the API (lib/agentive.ts).
 type DialerCfg = { enabled: boolean; auto_advance: boolean; countdown_sec: number; start: string; end: string; max_per_hour: number | null; max_per_day: number | null;
-  min_gap_min: number; pool: "shared" | "mine"; include_new: boolean; include_retry: boolean; include_callback: boolean };
+  min_gap_min: number; pool: "shared" | "mine"; include_new: boolean; include_retry: boolean; include_callback: boolean; skip_codes: string[] };
 const DIALER_DEFAULT: DialerCfg = { enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true };
+  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true, skip_codes: [] };
 
-function DialerPanel({ stored, onSaved }: { stored?: Partial<DialerCfg>; onSaved: () => void }) {
+function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; codes: Record<string, { label: string }>; onSaved: () => void }) {
   const [v, setV] = useState<DialerCfg>({ ...DIALER_DEFAULT, ...stored });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -356,6 +356,12 @@ function DialerPanel({ stored, onSaved }: { stored?: Partial<DialerCfg>; onSaved
         {row("Calls per rep", line(num(v.max_per_hour, (n) => set({ max_per_hour: n }), "Calls per hour", 1, 1000, true), <span key="h">an hour,</span>,
           num(v.max_per_day, (n) => set({ max_per_day: n }), "Calls per day", 1, 5000, true), <span key="d">a day</span>),
           "Our own cap per rep. Leave empty for none: the half-yearly plan has no daily allowance")}
+        {row("Never call these statuses", line(...Object.keys(codes).sort().map((c) =>
+          <label key={c} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+            <input type="checkbox" checked={v.skip_codes.includes(c)}
+              onChange={(e) => set({ skip_codes: e.target.checked ? [...v.skip_codes, c] : v.skip_codes.filter((x) => x !== c) })} />
+            <CodeChip code={c} />{codes[c].label}</label>)),
+          "Leads whose latest status is ticked are never served by the dialer. They stay in the Leads list for reps to call by hand")}
         {row("Same number again after", line(num(v.min_gap_min, (n) => set({ min_gap_min: n ?? 30 }), "Minutes between calls to one number", 0, 1440), <span key="t">minutes</span>))}
         {row("Which leads", <select aria-label="Lead pool" value={v.pool} onChange={(e) => set({ pool: e.target.value as DialerCfg["pool"] })} style={{ ...inputStyle, maxWidth: 420 }}>
           <option value="shared">Unassigned leads and the rep&apos;s own</option>

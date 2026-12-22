@@ -330,11 +330,12 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
          AND l.phone10 ~ '^[6-9][0-9]{9}$'
          AND (l.ai_status IS NULL OR l.ai_status <> 'queued')
          AND l.id <> ALL($4::uuid[])
+         AND (l.current_code IS NULL OR l.current_code <> ALL($6::text[]))
          AND NOT EXISTS (SELECT 1 FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.state <> 'failed_to_start'
                          AND a.created_at > NOW() - make_interval(mins => $5))
          AND (SELECT count(*) FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.created_at > NOW() - interval '1 day') < 10
      ) SELECT id, name, phone10, status FROM c ORDER BY bucket, CASE WHEN bucket = 1 THEN NULL ELSE next_followup_at END NULLS LAST, created_at DESC LIMIT 50`,
-    [user.sub, statuses, s.pool, skip, s.min_gap_min]);
+    [user.sub, statuses, s.pool, skip, s.min_gap_min, s.skip_codes]);
   // two reps finishing together: claimLock is one atomic UPDATE, so the loser simply takes the next lead
   for (const l of rows) if ((await claimLock(l.id, user.sub)).mine) return { lead: l as { id: string; name: string | null; phone10: string; status: string }, used };
   return { lead: null, used };

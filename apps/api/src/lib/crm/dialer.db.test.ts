@@ -65,6 +65,20 @@ test("dialer: the rep is served a lead once; claim is theirs; pool 'mine' and th
   assert.equal((await nextLead({ sub: a }, [])).lead?.id, shared);
 });
 
+test("dialer: leads whose status code is ticked in Never call these statuses are not served", async () => {
+  await pool.query("UPDATE leads SET status = 'dropped' WHERE source = 'dialer-test'");
+  const n = await lead("6000000020", "retry");
+  await pool.query("UPDATE leads SET current_code = 'N' WHERE id = $1", [n]);
+  const ok = await lead("6000000021", "retry", { created: "NOW() - interval '1 day'" });
+  await pool.query("UPDATE leads SET next_followup_at = NOW() - interval '1 hour' WHERE id IN ($1, $2)", [n, ok]);
+  await setDialer({ skip_codes: ["N"], include_new: false, include_callback: false });
+  const r = await nextLead({ sub: a }, []);
+  assert.notEqual(r.lead?.id, n);
+  await setDialer({ skip_codes: [], include_new: false, include_callback: false });
+  await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE source = 'dialer-test'");
+  assert.ok((await nextLead({ sub: a }, [])).lead);
+});
+
 test("dialer: off, outside hours and over the hourly cap refuse with a sentence", async () => {
   await setDialer({ enabled: false });
   await assert.rejects(nextLead({ sub: a }, []), /switched off/);
