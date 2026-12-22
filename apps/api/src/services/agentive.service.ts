@@ -11,6 +11,7 @@ import { randomUUID } from "crypto";
 import pool from "../db/pool";
 import { claimLock, CrmError, getSetting, releaseLock } from "./crm.service";
 import { uploadAudioObject } from "./storage.service";
+import { phone10 as toPhone10, isFullPhone10 } from "../lib/crm/phone";
 import { DEFAULT_DIALER, dialerBlock, stateOf, verifySignature, type DialerSettings } from "../lib/agentive";
 export { verifySignature };
 
@@ -353,4 +354,23 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
   // two reps finishing together: claimLock is one atomic UPDATE, so the loser simply takes the next lead
   for (const l of rows) if ((await claimLock(l.id, user.sub)).mine) return { lead: l as { id: string; name: string | null; phone10: string; status: string }, used };
   return { lead: null, used };
+}
+
+// ── Inbound calls (client, 22 Dec 2026): the panel announces who is calling ("Incoming call · 916005371282"); CallFlow finds the lead ──
+/** The lead with this number; with `create`, a new one (source "Inbound call") when nobody has it. Never touches an existing lead. */
+export async function inboundLead(phone: string, create: boolean) {
+  const p10 = toPhone10(phone);
+  if (!isFullPhone10(p10)) throw new CrmError(400, "That isn't a 10 digit mobile number.");
+  const find = () => pool.query("SELECT id, name, phone10, status, lead_code FROM leads WHERE phone10 = $1", [p10]).then((r) => r.rows[0] ?? null);
+  let lead = await find();
+  let created = false;
+  if (!lead && create) {
+    // one statement, so two reps pressing Create at the same moment make one lead
+    const r = await pool.query(
+      `INSERT INTO leads (name, phone_raw, phone10, source, raw) SELECT '', $1::text, $1::text, 'Inbound call', '{"inbound_call":true}'::jsonb
+       WHERE NOT EXISTS (SELECT 1 FROM leads WHERE phone10 = $1::text)`, [p10]);
+    created = (r.rowCount ?? 0) > 0;
+    lead = await find();
+  }
+  return { phone10: p10, lead, created };
 }

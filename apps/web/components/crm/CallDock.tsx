@@ -70,6 +70,7 @@ export default function CallDock() {
     setLead(l); setCall(null); setError(""); setMuted(false); talkStart.current = null; hungUp.current = false;
     tellPanel({ kind: "expect-call", seconds: 90, gain: savedVolume() }); // the extension answers our call in the panel at once
     panelEndedAt.current = 0;
+    setCallSnap({ startedAt: Date.now() });
     // the lead form opens in front as the call starts, like pressing Call on the row (client, 22 Dec 2026)
     if (pathname === "/dashboard/crm") window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: l.id })); else router.push(`/dashboard/crm?lead=${l.id}`);
     try {
@@ -163,7 +164,7 @@ export default function CallDock() {
   // what the sidebar light and the lead form's call bar read (lib/callStore.ts)
   callActions.start = start; callActions.hangup = () => act("hangup"); callActions.hold = () => act(call?.state === "held" ? "unhold" : "hold");
   callActions.answer = () => tellPanel({ kind: "answer" }); callActions.mute = () => tellPanel({ kind: "mute" }); callActions.volume = changeVolume;
-  callActions.togglePanel = () => setShowPanel((v) => !v); callActions.close = () => { setLead(null); setCall(null); setError(""); };
+  callActions.tell = tellPanel; callActions.togglePanel = () => setShowPanel((v) => !v); callActions.close = () => { setLead(null); setCall(null); setError(""); };
   useEffect(() => {
     setCallSnap({ panel, lead, call, live, ended, error, text: status, muted, busy, volume });
   }, [panel, lead, call, live, ended, error, status, muted, busy, volume]);

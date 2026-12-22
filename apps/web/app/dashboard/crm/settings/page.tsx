@@ -319,6 +319,24 @@ type DialOrder = "callback" | "retry" | "new";
 const DIALER_DEFAULT: DialerCfg = { enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", max_per_hour: null, max_per_day: null,
   min_gap_min: 30, pool: "shared", serve_codes: null, order: ["callback", "new", "retry"] };
 
+/** A number box that keeps what you type (clearing it and typing 10 gives 10, not 010); a wrong or empty entry goes back to the last good value when you leave the box. */
+function NumInput({ value, onChange, label, min, max, blank = false }: { value: number | null; onChange: (n: number | null) => void; label: string; min: number; max: number; blank?: boolean }) {
+  const show = (v: number | null) => (v === null ? "" : String(v));
+  const [text, setText] = useState(show(value));
+  useEffect(() => setText(show(value)), [value]);
+  return (
+    <input type="number" inputMode="numeric" aria-label={label} min={min} max={max} value={text} placeholder={blank ? "No limit" : undefined}
+      onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        if (t === "" && blank) return onChange(null);
+        const n = Number(t);
+        if (t !== "" && Number.isFinite(n) && n >= min && n <= max) onChange(Math.floor(n));
+      }}
+      onBlur={() => setText(show(value))} style={{ ...inputStyle, width: 90 }} />
+  );
+}
+
 function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; codes: Record<string, { label: string; role?: string }>; onSaved: () => void }) {
   const [v, setV] = useState<DialerCfg>({ ...DIALER_DEFAULT, ...stored });
   const [busy, setBusy] = useState(false);
@@ -333,8 +351,7 @@ function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; 
       <td style={{ ...tdStyle, fontWeight: 600 }}>{val}</td></tr>);
   const line = (...xs: React.ReactNode[]) => <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>{xs}</div>;
   const num = (value: number | null, onChange: (n: number | null) => void, label: string, min: number, max: number, blank = false) =>
-    <input type="number" aria-label={label} min={min} max={max} value={value ?? ""} placeholder={blank ? "No limit" : undefined}
-      onChange={(e) => onChange(e.target.value === "" && blank ? null : Number(e.target.value))} style={{ ...inputStyle, width: 90 }} />;
+    <NumInput value={value} onChange={onChange} label={label} min={min} max={max} blank={blank} />;
   // which codes the dialer can call: a retry or callback code, and Z (a new lead has no code in the database; the Leads page shows it as Z)
   const kindOf = (c: string): DialOrder | null => c === "Z" ? "new" : codes[c]?.role === "retry" ? "retry" : codes[c]?.role === "callback" || codes[c]?.role === "other" ? "callback" : null;
   const letters = Object.keys(codes).sort();
@@ -363,13 +380,14 @@ function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; 
         {row("Calls per rep", line(num(v.max_per_hour, (n) => set({ max_per_hour: n }), "Calls per hour", 1, 1000, true), <span key="h">an hour,</span>,
           num(v.max_per_day, (n) => set({ max_per_day: n }), "Calls per day", 1, 5000, true), <span key="d">a day</span>),
           "Our own cap per rep. Leave empty for none: the half-yearly plan has no daily allowance")}
-        {row("Statuses called", <div style={{ display: "grid", gap: 6 }}>{letters.map((c) => {
+        {row("Statuses called", <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))", gap: "8px 18px" }}>{letters.map((c) => {
           const k = kindOf(c);
           return <label key={c} title={k ? undefined : "This status closes or converts a lead, so it is never called"}
-            style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600, opacity: k ? 1 : 0.5 }}>
+            style={{ display: "grid", gridTemplateColumns: "18px 34px minmax(0,1fr)", alignItems: "center", gap: 8, opacity: k ? 1 : 0.5 }}>
             <input type="checkbox" checked={!!k && picked.has(c)} disabled={!k} onChange={(e) => toggle(c, e.target.checked)} />
-            <CodeChip code={c} />{codes[c].label}
-            <span style={{ fontWeight: 400, color: R.mute, fontSize: 12 }}>{k ? `· ${k === "new" ? "new leads" : k === "retry" ? "retry" : "callback"}` : "· closed or joined: never called"}</span></label>;
+            <CodeChip code={c} />
+            <span style={{ minWidth: 0, lineHeight: 1.2 }}>{codes[c].label}
+              <span style={{ display: "block", fontWeight: 400, color: R.mute, fontSize: 11.5 }}>{k === "new" ? "new leads" : k === "retry" ? "retry" : k === "callback" ? "callback" : "never called"}</span></span></label>;
         })}</div>, "Only ticked statuses are called. A new lead counts as Z. Retry and callback leads are called once their time has come")}
         {row("Order of calling", <div style={{ display: "grid", gap: 6 }}>{v.order.map((g, i) =>
           <div key={g} style={{ display: "flex", alignItems: "center", gap: 8 }}>

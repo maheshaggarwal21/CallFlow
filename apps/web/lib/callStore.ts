@@ -14,8 +14,9 @@ export type CallSnap = {
   live: boolean; ended: boolean; error: string; text: string;
   muted: boolean; busy: boolean; volume: number;
   barLead: string | null; // the lead whose form is open with a call bar (the floating call box stays away then)
+  startedAt: number;      // when the rep last started an outgoing call (the panel's own ring for it must not look like an incoming call)
 };
-const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null };
+const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null, startedAt: 0 };
 
 let snap = initial;
 const subs = new Set<() => void>();
@@ -33,6 +34,8 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 export const callActions = {
   start: (_l: CallLead) => {}, hangup: () => {}, hold: () => {}, answer: () => {}, mute: () => {},
   volume: (_v: number) => {}, togglePanel: () => {}, close: () => {},
+  /** send a command to the Agentive panel through the extension */
+  tell: (_m: Record<string, unknown>) => {},
 };
 
 export const useCall = () => useSyncExternalStore(subscribe, () => snap, () => initial);

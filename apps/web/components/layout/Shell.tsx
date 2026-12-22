@@ -9,6 +9,7 @@ import Topbar from "@/components/layout/Topbar";
 import IdleLogout from "@/components/layout/IdleLogout";
 import OfficeAlert from "@/components/layout/OfficeAlert";
 import CallDock from "@/components/crm/CallDock";
+import IncomingCall from "@/components/crm/IncomingCall";
 
 export default function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -24,6 +25,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <IdleLogout />
         <OfficeAlert />
         <CallDock />
+        <IncomingCall />
       </div>
     </>
   );
