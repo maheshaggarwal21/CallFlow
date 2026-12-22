@@ -12,7 +12,7 @@ import pool from "../db/pool";
 import { claimLock, CrmError, getSetting, releaseLock } from "./crm.service";
 import { uploadAudioObject } from "./storage.service";
 import { phone10 as toPhone10, isFullPhone10 } from "../lib/crm/phone";
-import { DEFAULT_DIALER, dialerBlock, stateOf, verifySignature, type DialerSettings } from "../lib/agentive";
+import { DEFAULT_DIALER, dialerBlock, slotCodes, stateOf, verifySignature, type DialerSettings } from "../lib/agentive";
 export { verifySignature };
 
 const BASE = process.env.AGENTIVE_API_BASE || "https://api.agentive.co.in/api/public/v1";
@@ -163,7 +163,7 @@ export async function startCall(leadId: string, user: User) {
   const { rows: [lead] } = await pool.query("SELECT id, name, phone10, status, current_code FROM leads WHERE id = $1", [leadId]);
   if (!lead) throw new CrmError(404, "Lead not found");
   // a closed lead is called only when the owner ticked its status code under "Statuses called" on the Codes tab
-  if (lead.status === "dnc" && !(await dialerSettings()).serve_codes?.includes(lead.current_code)) throw new CrmError(409, "This lead is marked Do not call.");
+  if (lead.status === "dnc" && !slotCodes((await dialerSettingsFor(user.sub)).slots).includes(lead.current_code)) throw new CrmError(409, "This lead is marked Do not call.");
   if (!/^[6-9]\d{9}$/.test(lead.phone10 ?? "")) throw new CrmError(400, "This lead's phone number isn't valid. Fix it first.");
   const lock = await claimLock(leadId, user.sub);
   if (!lock.mine) throw new CrmError(423, `${lock.locked_by_name} is on this lead`, { locked_by: lock.locked_by_name });
@@ -316,7 +316,11 @@ export async function handleWebhook(evt: any) {
 }
 
 // ── Progressive dialer (client, 22 Dec 2026): serves the rep the next lead; the call itself goes through startCall ──
-const dialerSettings = () => getSetting<DialerSettings>("dialer", DEFAULT_DIALER);
+/** A rep's dialer settings: the built-in defaults, then the owner's "Everyone" settings, then this rep's own (Codes tab → Agentive dialer, a rep picked at the top). */
+export async function dialerSettingsFor(employeeId: string): Promise<DialerSettings> {
+  const [all, own] = await Promise.all([getSetting<Partial<DialerSettings>>("dialer", {}), getSetting<Partial<DialerSettings>>(`dialer_user:${employeeId}`, {})]);
+  return { ...DEFAULT_DIALER, ...all, ...own };
+}
 
 /** Rings this rep started in the last hour and since midnight IST (refused starts don't count). */
 async function ringsOf(employeeId: string) {
@@ -328,7 +332,7 @@ async function ringsOf(employeeId: string) {
 }
 
 export async function dialerStatus(employeeId: string) {
-  const [s, used] = await Promise.all([dialerSettings(), ringsOf(employeeId)]);
+  const [s, used] = await Promise.all([dialerSettingsFor(employeeId), ringsOf(employeeId)]);
   return { settings: s, used, blocked: dialerBlock(s, new Date(), used.hour, used.day) };
 }
 
@@ -337,20 +341,21 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
   const { settings: s, used, blocked } = await dialerStatus(user.sub);
   if (blocked) throw new CrmError(409, blocked);
   for (const id of skip) await releaseLock(id, user.sub);
-  // a new lead has no code in the database; the Leads page shows it as Z, so Z in the dialer settings means "new"
-  // order = the three groups, first to last (any group missing from the saved setting goes last)
-  const order = [...s.order, ...(["callback", "new", "retry", "other"] as const).filter((g) => !s.order.includes(g))];
+  // Each lead takes the FIRST slot it fits: its status code (a new lead counts as Z, it has no code in the database), or the
+  // "overdue" slot when it is a callback more than 15 minutes late. No slot = not called. The slot number is the order.
   const { rows } = await pool.query(
     `WITH c AS (
        SELECT l.id, l.name, l.phone10, l.status, l.next_followup_at, l.created_at,
-              CASE WHEN l.status IN ('dnc', 'converted') THEN 'other' ELSE l.status END AS grp
+              COALESCE(CASE WHEN l.status = 'new' THEN 'Z' ELSE l.current_code END, '-') AS eff,
+              (l.status = 'callback' AND l.next_followup_at < NOW() - interval '15 minutes') AS late
        FROM leads l
-       WHERE (($2::text[] IS NULL AND l.status IN ('new', 'retry', 'callback'))
-              OR ($2::text[] IS NOT NULL AND l.status IN ('new', 'retry', 'callback', 'dnc', 'converted')
-                  AND (CASE WHEN l.status = 'new' THEN 'Z' ELSE l.current_code END) = ANY($2::text[])))
+       WHERE l.status IN ('new', 'retry', 'callback', 'dnc', 'converted')
          AND (l.status = 'new' OR l.status IN ('dnc', 'converted') OR (l.status = 'callback' AND l.next_followup_at < NOW() + interval '15 minutes')
               OR (l.status = 'retry' AND (l.next_followup_at IS NULL OR l.next_followup_at <= NOW())))
-         AND ($3 = 'shared' AND (l.assigned_to IS NULL OR l.assigned_to = $1) OR l.assigned_to = $1)
+         AND (($3 = 'shared' AND (l.assigned_to IS NULL OR l.assigned_to = $1))
+              OR ($3 = 'mine' AND l.assigned_to = $1)
+              OR ($3 = 'old' AND $6::int IS NOT NULL AND $7::timestamptz IS NOT NULL
+                  AND l.created_at BETWEEN $7::timestamptz - make_interval(days => $6::int) AND $7::timestamptz))
          AND (l.locked_by IS NULL OR l.locked_by = $1 OR l.locked_until < NOW())
          AND l.phone10 ~ '^[6-9][0-9]{9}$'
          AND (l.ai_status IS NULL OR l.ai_status <> 'queued')
@@ -358,9 +363,11 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
          AND NOT EXISTS (SELECT 1 FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.state <> 'failed_to_start'
                          AND a.created_at > NOW() - make_interval(mins => $5))
          AND (SELECT count(*) FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.created_at > NOW() - interval '1 day') < 10
-     ) SELECT id, name, phone10, status FROM c
-       ORDER BY array_position($6::text[], grp), CASE WHEN grp = 'new' THEN NULL ELSE next_followup_at END NULLS LAST, created_at DESC LIMIT 50`,
-    [user.sub, s.serve_codes, s.pool, skip, s.min_gap_min, order]);
+     ), r AS (
+       SELECT c.*, LEAST(array_position($2::text[], c.eff), CASE WHEN c.late THEN array_position($2::text[], 'overdue') END) AS rank FROM c
+     ) SELECT id, name, phone10, status FROM r WHERE rank IS NOT NULL
+       ORDER BY rank, CASE WHEN status = 'new' THEN NULL ELSE next_followup_at END NULLS LAST, created_at DESC LIMIT 50`,
+    [user.sub, s.slots, s.pool, skip, s.min_gap_min, s.old_days, s.old_since]);
   // two reps finishing together: claimLock is one atomic UPDATE, so the loser simply takes the next lead
   for (const l of rows) if ((await claimLock(l.id, user.sub)).mine) return { lead: l as { id: string; name: string | null; phone10: string; status: string }, used };
   return { lead: null, used };

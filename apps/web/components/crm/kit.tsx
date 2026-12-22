@@ -169,7 +169,7 @@ export const tdStyle: CSSProperties = { padding: "10px", borderBottom: "1px soli
 
 /** Right-side sheet over the page; Escape or the backdrop closes it. */
 /** Centered pop-up (lead form). Escape or a click on the backdrop closes it; width animates when it grows. */
-export function Modal({ open, onClose, children, label, width = 780 }: { open: boolean; onClose: () => void; children: ReactNode; label: string; width?: number }) {
+export function Modal({ open, onClose, children, label, width = 780, z = 50 }: { open: boolean; onClose: () => void; children: ReactNode; label: string; width?: number; z?: number }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -178,7 +178,7 @@ export function Modal({ open, onClose, children, label, width = 780 }: { open: b
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "grid", placeItems: "center", padding: "2vh 2vw" }}>
+    <div style={{ position: "fixed", inset: 0, zIndex: z, display: "grid", placeItems: "center", padding: "2vh 2vw" }}>
       <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(43,33,24,.4)" }} aria-hidden />
       <div role="dialog" aria-modal="true" aria-label={label} className="crm-drawer"
         style={{ position: "relative", width: `min(${width}px, 96vw)`, maxHeight: "94vh", overflowY: "auto", background: R.page, borderRadius: 18,
@@ -196,5 +196,17 @@ export function SectionTitle({ children, count, right }: { children: ReactNode; 
       {count !== undefined && <span style={{ fontSize: 12.5, color: R.mute, fontWeight: 600 }}>{count}</span>}
       {right && <div style={{ marginLeft: "auto" }}>{right}</div>}
     </div>
+  );
+}
+
+/** On / off switch. */
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+      style={{ width: 44, height: 24, borderRadius: 12, border: 0, padding: 2, cursor: disabled ? "default" : "pointer", flex: "none",
+        background: on ? R.good : "#d9cbb8", opacity: disabled ? 0.6 : 1, transition: "background .15s" }}>
+      <span aria-hidden style={{ display: "block", width: 20, height: 20, borderRadius: 10, background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,.25)",
+        transform: on ? "translateX(20px)" : "none", transition: "transform .15s" }} />
+    </button>
   );
 }

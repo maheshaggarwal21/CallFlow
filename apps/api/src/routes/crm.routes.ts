@@ -7,6 +7,7 @@ import { requireOwner } from "../middleware/requireOwner";
 import { fillTemplate, inboxUrl, listTemplates, sendTemplate, watiConfigured, watiDryRun } from "../services/wati.service";
 import { requirePermission } from "../middleware/requirePermission";
 import { CODE_RE, ROLES, outcomeSchema } from "../lib/crm/rules";
+import { SLOT_COUNT } from "../lib/agentive";
 import {
   CrmError, LEAD_LIST_COLS, LEAD_LIST_JOINS, MAX_INGEST_ROWS, applySheetStatuses, claimLock, getCodes, getSetting, ingestRows, leadDetail, leadFilters,
   leadPatchSchema, queue, queueFilterSchema, reapplyCodeRoles, reconcile, releaseLock, saveOutcome, updateLeadFields,
@@ -308,15 +309,19 @@ const codeSetting = z.object({
   description: z.string().trim().max(80).optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i, "Colour must look like #a1b2c3").optional(),
 }).refine((c) => c.role !== "other" || !!c.description, "Write what an \"Other\" status does");
+// The dialer settings: "everyone" (key `dialer`) and one set per rep (key `dialer_user:<employee id>`), client 23 Dec 2026
+const slotSchema = z.union([z.string().regex(CODE_RE, "Code must be one capital letter"), z.literal("overdue"), z.null()]);
+const dialerSchema = z.object({
+  enabled: z.boolean(), auto_advance: z.boolean(), countdown_sec: z.number().int().min(3).max(30), start: hhmm, end: hhmm, no_hours_limit: z.boolean(),
+  max_per_hour: z.number().int().min(1).nullable(), max_per_day: z.number().int().min(1).nullable(), min_gap_min: z.number().int().min(0).max(1440),
+  pool: z.enum(["shared", "mine", "old"]), old_days: z.number().int().min(1).max(3650).nullable(), old_since: z.string().datetime().nullable(),
+  slots: z.array(slotSchema).length(SLOT_COUNT).refine((a) => { const k = a.filter(Boolean); return new Set(k).size === k.length; }, "A status can sit in only one slot"),
+}).refine((v) => v.no_hours_limit || v.start < v.end, "Dialer hours must start before they end")
+  .refine((v) => v.pool !== "old" || (v.old_days !== null && v.old_since !== null), "Old leads needs a number of days");
+const DIALER_USER_KEY = /^dialer_user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VALUE_SCHEMAS: Record<string, ZodTypeAny> = {
   // the Agentive progressive dialer (client, 22 Dec 2026); the per-rep caps are optional (null = none)
-  dialer: z.object({
-    enabled: z.boolean(), auto_advance: z.boolean(), countdown_sec: z.number().int().min(3).max(30), start: hhmm, end: hhmm,
-    max_per_hour: z.number().int().min(1).nullable(), max_per_day: z.number().int().min(1).nullable(), min_gap_min: z.number().int().min(0).max(1440),
-    pool: z.enum(["shared", "mine"]),
-    serve_codes: z.array(z.string().regex(CODE_RE, "Code must be one capital letter")).max(40).nullable(),
-    order: z.array(z.enum(["callback", "retry", "new", "other"])).length(4).refine((o) => new Set(o).size === 4, "Put each of the four groups once"),
-  }).refine((v) => v.start < v.end, "Dialer hours must start before they end"),
+  dialer: dialerSchema,
   retry_rules: z.object({ invalid: z.object({ never: z.boolean() }), max_attempts: z.number().int().min(0).max(50) }), // 0 = never drop
   codes: z.record(z.string().regex(CODE_RE, "Code must be one capital letter"), codeSetting)
     .refine((v) => Object.keys(v).length >= 1, "At least one status"),
@@ -340,8 +345,19 @@ router.patch("/user-colors", settingsAccess, async (req, res) => {
   return res.json({ ok: true, updated: ids.length });
 });
 
+// The people a dialer setting can be made for, and removing one rep's own set (they go back to "Everyone")
+router.get("/settings/dialer-users", settingsAccess, async (_req, res) => {
+  const { rows } = await pool.query("SELECT id, name, role FROM employees WHERE status = 'active' AND NOT is_system ORDER BY name");
+  return res.json({ users: rows });
+});
+router.delete("/settings/values/:key", settingsAccess, async (req, res) => {
+  if (!DIALER_USER_KEY.test(req.params.key)) throw new CrmError(404, "Unknown setting");
+  await pool.query("DELETE FROM crm_settings WHERE key = $1", [req.params.key]);
+  return res.json({ ok: true });
+});
+
 router.patch("/settings/values/:key", settingsAccess, async (req, res) => {
-  const schema = VALUE_SCHEMAS[req.params.key];
+  const schema = DIALER_USER_KEY.test(req.params.key) ? dialerSchema : VALUE_SCHEMAS[req.params.key];
   if (!schema) throw new CrmError(404, "Unknown setting");
   let value = parse(schema, req.body);
   // Codes merge into what is stored: a code leads may carry is never removed, only set to "Not used"

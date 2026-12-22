@@ -41,4 +41,6 @@ test("dialerBlock: off, hours (IST) and the hourly and daily caps", () => {
   assert.match(dialerBlock(on, at(12), 55, 0) ?? "", /this hour/);
   assert.match(dialerBlock(on, at(12), 0, 280) ?? "", /today/);
   assert.equal(dialerBlock({ ...on, max_per_hour: null, max_per_day: null }, at(12), 999, 9999), null); // no limit of ours
+  assert.equal(dialerBlock({ ...on, no_hours_limit: true }, at(3), 0, 0), null);   // the hours switch is off: 3 am is fine
+  assert.match(dialerBlock({ ...on, no_hours_limit: true }, at(3), 55, 0) ?? "", /this hour/); // the caps still apply
 });
