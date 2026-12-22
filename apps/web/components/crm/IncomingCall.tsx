@@ -9,13 +9,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { R } from "@/components/report/kit";
 import { groupPhone } from "@/lib/crm";
-import { callActions, getCallSnap } from "@/lib/callStore";
+import { callActions, getCallSnap, setCallSnap, useCallPart } from "@/lib/callStore";
 import { AGENTIVE_ENABLED, callLead } from "./CallDock";
 import { Icon } from "./icons";
 
 const PANEL = "https://voice.agentive.co.in";
 type Lead = { id: string; name: string | null; phone10: string };
-type Inc = { phone10: string | null; lead: Lead | null; looked: boolean; state: "ringing" | "talking" | "ended" | "missed"; at: number; busy?: boolean; error?: string; muted?: boolean };
+type Inc = { phone10: string | null; lead: Lead | null; looked: boolean; state: "ringing" | "talking" | "ended" | "missed"; at: number; busy?: boolean; error?: string; talkSince?: number };
 
 /** "Incoming call · 916005371282" → "6005371282" (the last 10 digits), or null. */
 const phoneIn = (text: string) => { const d = (text.match(/\+?\d[\d\s-]{8,}\d/)?.[0] ?? "").replace(/\D/g, ""); return d.length >= 10 ? d.slice(-10) : null; };
@@ -46,7 +46,7 @@ export default function IncomingCall() {
       } else if (k === "ringing") {
         if (ours) return;
         setInc((c) => c && (c.state === "ringing" || c.state === "talking") ? c : { phone10: null, lead: null, looked: false, state: "ringing", at: Date.now() });
-      } else if (k === "answered" || k === "in-call") setInc((c) => (c && c.state === "ringing" ? { ...c, state: "talking" } : c));
+      } else if (k === "answered" || k === "in-call") setInc((c) => (c && c.state === "ringing" ? { ...c, state: "talking", talkSince: Date.now() } : c));
       else if (k === "ring-stopped") setInc((c) => (c && c.state === "ringing" ? { ...c, state: "missed" } : c));
       else if (k === "call-ended") setInc((c) => (c && c.state === "talking" ? { ...c, state: "ended" } : c));
     };
@@ -77,11 +77,20 @@ export default function IncomingCall() {
     return () => { clearInterval(flash); clearTimeout(stale); document.title = title; };
   }, [inc?.state]);
 
+  // the lead form's call bar shows this call too (Answer, Mute, Hang up, volume); then this card steps aside for that lead
+  useEffect(() => {
+    setCallSnap({ inbound: inc ? { state: inc.state, leadId: inc.lead?.id ?? null, phone10: inc.phone10, talkSince: inc.talkSince ?? null } : null });
+  }, [inc]);
+  useEffect(() => () => setCallSnap({ inbound: null }), []);
+  const barLead = useCallPart((s) => s.barLead);
+  const muted = useCallPart((s) => s.muted);
+
   // the call is over: the sidebar light must stop saying "On a call"
   const over = inc?.state === "ended" || inc?.state === "missed";
   useEffect(() => { if (over) window.dispatchEvent(new Event("cf-agentive-refresh")); }, [over]);
 
   if (!AGENTIVE_ENABLED || !inc) return null;
+  if (inc.lead && barLead === inc.lead.id) return null;   // that lead's form is open: its call bar carries the call
 
   const create = async () => {
     if (!inc.phone10) return;
@@ -118,7 +127,7 @@ export default function IncomingCall() {
             <button style={btn(R.bad)} onClick={() => setInc(null)} title="Hide this card (the panel keeps ringing until it is answered or stops)">Hide</button>
           </>}
           {inc.state === "talking" && <>
-            <button style={btn(inc.muted ? R.bad : undefined)} onClick={() => { callActions.mute(); setInc({ ...inc, muted: !inc.muted }); }}>{inc.muted ? "Unmute" : "Mute"}</button>
+            <button style={btn(muted ? R.bad : undefined)} onClick={() => callActions.mute()}>{muted ? "Unmute" : "Mute"}</button>
             <button style={btn(R.bad, true)} onClick={() => callActions.tell({ kind: "hangup" })}>Hang up</button>
           </>}
           {inc.state === "missed" && inc.lead && <button style={btn(R.good, true)} onClick={() => { const l = inc.lead!; setInc(null); callLead(l); }}>Call back</button>}

@@ -35,7 +35,8 @@ async function call<T = any>(method: string, path: string, body?: unknown, idemp
   // redirect "manual": the keys must never follow a redirect to another host
   const r = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(10_000) });
   const j: any = await r.json().catch(() => ({}));
-  if (!r.ok) throw new AgentiveError(r.status, String(j.error_code ?? `http_${r.status}`), String(j.error ?? j.details ?? `Agentive answered ${r.status}`), j.retry_after_sec ?? null);
+  // the message carries Agentive's own words, `details` included (for number_flood it says WHICH limit tripped: the 10 minutes or the day)
+  if (!r.ok) throw new AgentiveError(r.status, String(j.error_code ?? `http_${r.status}`), [j.error, j.details].filter((x, i, a) => x && a.indexOf(x) === i).join(" | ") || `Agentive answered ${r.status}`, j.retry_after_sec ?? null);
   return j;
 }
 
@@ -182,7 +183,7 @@ export async function startCall(leadId: string, user: User) {
     const code = e instanceof AgentiveError ? e.errorCode : "network_error";
     await pool.query("UPDATE agentive_calls SET state = 'failed_to_start', error_code = $2, ended_at = NOW(), updated_at = NOW() WHERE id = $1", [row.id, code]);
     await releaseLock(leadId, user.sub);
-    console.error(`[agentive] start refused: ${code}`);
+    console.error(`[agentive] start refused: ${code} (HTTP ${e instanceof AgentiveError ? e.status : "-"}) ${e instanceof AgentiveError ? e.message : (e as Error).message}`);
     throw new CrmError(e instanceof AgentiveError && e.status === 429 ? 429 : 409, START_ERRORS[code] ?? "The call could not be started. Try again.", { error_code: code });
   }
 }

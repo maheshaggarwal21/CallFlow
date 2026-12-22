@@ -5,6 +5,8 @@ import { useSyncExternalStore } from "react";
 /** no-extension: CallFlow's Chrome extension isn't answering; old-extension: it answers but is older than 0.7.0. */
 export type PanelStatus = "unknown" | "no-extension" | "old-extension" | "signed-out" | "signed-in" | "ready";
 export type CallLead = { id: string; name: string | null; phone10: string };
+/** An incoming call on the Agentive number (components/crm/IncomingCall publishes it; the lead form's call bar shows it). */
+export type InboundSnap = { state: "ringing" | "talking" | "ended" | "missed"; leadId: string | null; phone10: string | null; talkSince: number | null };
 export type CallInfo = { id: string; lead_id: string; state: string; outcome: string | null; duration_sec: number | null; created_at: string };
 
 export type CallSnap = {
@@ -14,9 +16,10 @@ export type CallSnap = {
   live: boolean; ended: boolean; error: string; text: string;
   muted: boolean; busy: boolean; volume: number;
   barLead: string | null; // the lead whose form is open with a call bar (the floating call box stays away then)
+  inbound: InboundSnap | null;
   startedAt: number;      // when the rep last started an outgoing call (the panel's own ring for it must not look like an incoming call)
 };
-const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null, startedAt: 0 };
+const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null, inbound: null, startedAt: 0 };
 
 let snap = initial;
 const subs = new Set<() => void>();
