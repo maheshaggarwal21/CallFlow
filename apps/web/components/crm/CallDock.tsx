@@ -136,6 +136,7 @@ export default function CallDock() {
     if (!over) return;
     endedFor.current = call.id;
     window.dispatchEvent(new CustomEvent("cf-call-ended", { detail: call.lead_id }));
+    window.dispatchEvent(new Event("cf-agentive-refresh"));
   }, [call]);
 
   const act = async (action: "hangup" | "hold" | "unhold") => {

@@ -82,6 +82,13 @@ test("dialer: serves only the ticked status codes (new = Z) and in the order set
   assert.equal(await pick({ serve_codes: ["D"] }), cbD);
   assert.equal(await pick({ serve_codes: ["Z"] }), fresh);
   assert.equal(await pick({ serve_codes: ["N"] }), undefined);                                   // a code nothing carries
+  // a closed lead (code I, status dnc) is called only when its code is ticked
+  const closedI = await lead("6000000023", "dnc", { assigned: a });
+  await pool.query("UPDATE leads SET current_code = 'I' WHERE id = $1", [closedI]);
+  assert.notEqual(await pick({ serve_codes: null }), closedI);
+  assert.equal(await pick({ serve_codes: ["I"] }), closedI);
+  assert.equal(await pick({ serve_codes: ["A", "I"], order: ["other", "retry", "new", "callback"] }), closedI);
+  assert.equal(await pick({ serve_codes: ["A", "I"], order: ["retry", "new", "callback", "other"] }), retryA);
   assert.equal(await pick({ serve_codes: null, order: ["retry", "new", "callback"] }), retryA);
   assert.equal(await pick({ serve_codes: null, order: ["new", "retry", "callback"] }), fresh);
   assert.equal(await pick({ serve_codes: null, order: ["callback", "retry", "new"] }), cbD);

@@ -119,7 +119,9 @@ const NOT_RINGABLE: Record<string, string> = {
 };
 export const notRingableText = (reason: string | null) => (reason && NOT_RINGABLE[reason]) || "Agentive can't ring you right now.";
 
-export async function ready(employeeId: string) {
+/** `fresh` skips the 20 s member cache: the sidebar asks for it right after a call ends and while the seat is on a call. */
+export async function ready(employeeId: string, fresh = false) {
+  if (fresh) members = null;
   const m = await memberOf(employeeId);
   if (!m) return { linked: false, ringable: false, reason: "Your Agentive login isn't linked to CallFlow. Ask the owner.", code: "not_linked", mode: null };
   if (!m.can_click_to_call) return { linked: true, ringable: false, reason: "Your Agentive seat can't place calls. Ask the owner.", code: "cannot_call", mode: m.calling_mode };
@@ -153,9 +155,10 @@ export async function startCall(leadId: string, user: User) {
   if (!m) throw new CrmError(409, "Your Agentive login isn't linked to CallFlow. Ask the owner.");
   const { rows: [busy] } = await pool.query("SELECT id FROM agentive_calls WHERE employee_id = $1 AND state NOT IN ('ended','failed_to_start') AND created_at > NOW() - interval '2 hours'", [user.sub]);
   if (busy) throw new CrmError(409, "You're already on a call.", { call_id: busy.id });
-  const { rows: [lead] } = await pool.query("SELECT id, name, phone10, status FROM leads WHERE id = $1", [leadId]);
+  const { rows: [lead] } = await pool.query("SELECT id, name, phone10, status, current_code FROM leads WHERE id = $1", [leadId]);
   if (!lead) throw new CrmError(404, "Lead not found");
-  if (lead.status === "dnc") throw new CrmError(409, "This lead is marked Do not call.");
+  // a closed lead is called only when the owner ticked its status code under "Statuses called" on the Codes tab
+  if (lead.status === "dnc" && !(await dialerSettings()).serve_codes?.includes(lead.current_code)) throw new CrmError(409, "This lead is marked Do not call.");
   if (!/^[6-9]\d{9}$/.test(lead.phone10 ?? "")) throw new CrmError(400, "This lead's phone number isn't valid. Fix it first.");
   const lock = await claimLock(leadId, user.sub);
   if (!lock.mine) throw new CrmError(423, `${lock.locked_by_name} is on this lead`, { locked_by: lock.locked_by_name });
@@ -331,14 +334,16 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
   for (const id of skip) await releaseLock(id, user.sub);
   // a new lead has no code in the database; the Leads page shows it as Z, so Z in the dialer settings means "new"
   // order = the three groups, first to last (any group missing from the saved setting goes last)
-  const order = [...s.order, ...(["callback", "new", "retry"] as const).filter((g) => !s.order.includes(g))];
+  const order = [...s.order, ...(["callback", "new", "retry", "other"] as const).filter((g) => !s.order.includes(g))];
   const { rows } = await pool.query(
     `WITH c AS (
-       SELECT l.id, l.name, l.phone10, l.status, l.next_followup_at, l.created_at, l.status AS grp
+       SELECT l.id, l.name, l.phone10, l.status, l.next_followup_at, l.created_at,
+              CASE WHEN l.status IN ('dnc', 'converted') THEN 'other' ELSE l.status END AS grp
        FROM leads l
-       WHERE l.status IN ('new', 'retry', 'callback')
-         AND ($2::text[] IS NULL OR (CASE WHEN l.status = 'new' THEN 'Z' ELSE l.current_code END) = ANY($2::text[]))
-         AND (l.status = 'new' OR (l.status = 'callback' AND l.next_followup_at < NOW() + interval '15 minutes')
+       WHERE (($2::text[] IS NULL AND l.status IN ('new', 'retry', 'callback'))
+              OR ($2::text[] IS NOT NULL AND l.status IN ('new', 'retry', 'callback', 'dnc', 'converted')
+                  AND (CASE WHEN l.status = 'new' THEN 'Z' ELSE l.current_code END) = ANY($2::text[])))
+         AND (l.status = 'new' OR l.status IN ('dnc', 'converted') OR (l.status = 'callback' AND l.next_followup_at < NOW() + interval '15 minutes')
               OR (l.status = 'retry' AND (l.next_followup_at IS NULL OR l.next_followup_at <= NOW())))
          AND ($3 = 'shared' AND (l.assigned_to IS NULL OR l.assigned_to = $1) OR l.assigned_to = $1)
          AND (l.locked_by IS NULL OR l.locked_by = $1 OR l.locked_until < NOW())

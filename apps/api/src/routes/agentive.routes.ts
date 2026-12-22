@@ -14,7 +14,7 @@ const uuid = z.string().uuid();
 // one start per rep every 3 s, on top of the global limiter (a double click must not ring twice)
 const lastStart = new Map<string, number>();
 
-callsRouter.get("/ready", async (req, res) => res.json(await ready(user(req).sub)));
+callsRouter.get("/ready", async (req, res) => res.json(await ready(user(req).sub, req.query.fresh === "1")));
 
 callsRouter.get("/dialer/status", async (req, res) => res.json(await dialerStatus(user(req).sub)));
 callsRouter.post("/dialer/next", async (req, res) => {

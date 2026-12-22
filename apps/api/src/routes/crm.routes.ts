@@ -315,7 +315,7 @@ const VALUE_SCHEMAS: Record<string, ZodTypeAny> = {
     max_per_hour: z.number().int().min(1).nullable(), max_per_day: z.number().int().min(1).nullable(), min_gap_min: z.number().int().min(0).max(1440),
     pool: z.enum(["shared", "mine"]),
     serve_codes: z.array(z.string().regex(CODE_RE, "Code must be one capital letter")).max(40).nullable(),
-    order: z.array(z.enum(["callback", "retry", "new"])).length(3).refine((o) => new Set(o).size === 3, "Put each of the three groups once"),
+    order: z.array(z.enum(["callback", "retry", "new", "other"])).length(4).refine((o) => new Set(o).size === 4, "Put each of the four groups once"),
   }).refine((v) => v.start < v.end, "Dialer hours must start before they end"),
   retry_rules: z.object({ invalid: z.object({ never: z.boolean() }), max_attempts: z.number().int().min(0).max(50) }), // 0 = never drop
   codes: z.record(z.string().regex(CODE_RE, "Code must be one capital letter"), codeSetting)

@@ -77,6 +77,10 @@ export default function IncomingCall() {
     return () => { clearInterval(flash); clearTimeout(stale); document.title = title; };
   }, [inc?.state]);
 
+  // the call is over: the sidebar light must stop saying "On a call"
+  const over = inc?.state === "ended" || inc?.state === "missed";
+  useEffect(() => { if (over) window.dispatchEvent(new Event("cf-agentive-refresh")); }, [over]);
+
   if (!AGENTIVE_ENABLED || !inc) return null;
 
   const create = async () => {

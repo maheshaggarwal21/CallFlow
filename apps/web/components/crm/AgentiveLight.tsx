@@ -3,6 +3,7 @@
 // The Agentive panel light in the sidebar, above the FTP box (client, 22 Dec 2026): red while the rep is not signed in to the
 // Agentive panel (or CallFlow's Chrome extension isn't running), green "Ready to call" once they are. Click it to open the panel.
 // It sits in the sidebar's fixed block, so it never scrolls with the menu.
+import { useCallback, useEffect } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/api";
 import { callActions, useCallPart } from "@/lib/callStore";
@@ -31,7 +32,19 @@ const TONE = {
 
 export default function AgentiveLight() {
   const panel = useCallPart((s) => s.panel);
-  const { data } = useSWR<Ready>(AGENTIVE_ENABLED ? "/crm/calls/ready" : null, fetcher, { refreshInterval: 15_000 });
+  const { data, mutate } = useSWR<Ready>(AGENTIVE_ENABLED ? "/crm/calls/ready" : null, fetcher, { refreshInterval: 15_000 });
+  // right after a call ends the seat must not stay "On a call" for a minute: ask Agentive afresh, now and 4 s later, and every 5 s while it says on a call
+  const fresh = useCallback(async () => { try { await mutate(await fetcher("/crm/calls/ready?fresh=1"), { revalidate: false }); } catch { /* next beat */ } }, [mutate]);
+  useEffect(() => {
+    const on = () => { fresh(); setTimeout(fresh, 4000); };
+    window.addEventListener("cf-agentive-refresh", on);
+    return () => window.removeEventListener("cf-agentive-refresh", on);
+  }, [fresh]);
+  useEffect(() => {
+    if (data?.code !== "on_call") return;
+    const t = setInterval(fresh, 5000);
+    return () => clearInterval(t);
+  }, [data?.code, fresh]);
   if (!AGENTIVE_ENABLED) return null;
   const l = look(panel, data);
   const t = TONE[l.tone];
