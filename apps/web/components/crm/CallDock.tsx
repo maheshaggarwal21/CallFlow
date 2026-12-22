@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { R } from "@/components/report/kit";
 import { groupPhone } from "@/lib/crm";
 import { Icon } from "./icons";
+import { callActions, setCallSnap, useCallPart, type PanelStatus } from "@/lib/callStore";
 
 export const AGENTIVE_ENABLED = process.env.NEXT_PUBLIC_AGENTIVE_ENABLED === "true";
 const PANEL = "https://voice.agentive.co.in";
@@ -47,6 +48,9 @@ export default function CallDock() {
   const [now, setNow] = useState(Date.now());
   const talkStart = useRef<number | null>(null);
   const [extension, setExtension] = useState(false);
+  const [panel, setPanel] = useState<PanelStatus>("unknown");   // from the extension (0.7.0+): signed in and Ready?
+  const panelEndedAt = useRef(0);                                // the panel itself showed the call over (instant); the server confirms ~5 s later
+  const barLead = useCallPart((x) => x.barLead);
   const hungUp = useRef(false);
   const [volume, setVolume] = useState(2.5);
   useEffect(() => setVolume(savedVolume()), []);
@@ -65,6 +69,9 @@ export default function CallDock() {
     starting.current = true;
     setLead(l); setCall(null); setError(""); setMuted(false); talkStart.current = null; hungUp.current = false;
     tellPanel({ kind: "expect-call", seconds: 90, gain: savedVolume() }); // the extension answers our call in the panel at once
+    panelEndedAt.current = 0;
+    // the lead form opens in front as the call starts, like pressing Call on the row (client, 22 Dec 2026)
+    if (pathname === "/dashboard/crm") window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: l.id })); else router.push(`/dashboard/crm?lead=${l.id}`);
     try {
       const r = await api.post<{ call_id: string; state: string }>("/crm/calls", { lead_id: l.id });
       setCall({ id: r.call_id, lead_id: l.id, state: r.state, outcome: null, duration_sec: null, created_at: new Date().toISOString() });
@@ -74,7 +81,7 @@ export default function CallDock() {
     } finally {
       starting.current = false;
     }
-  }, [call]);
+  }, [call, pathname, router]);
 
   useEffect(() => {
     const on = (e: Event) => start((e as CustomEvent<Lead>).detail);
@@ -87,8 +94,13 @@ export default function CallDock() {
     const on = (e: MessageEvent) => {
       if (e.origin !== PANEL || e.data?.source !== "agentive-panel") return;
       setExtension(true);
-      if (e.data.kind !== "muted") console.info("[callflow] Agentive panel:", e.data.kind, e.data.title ?? "");
+      if (e.data.kind !== "muted" && e.data.kind !== "status") console.info("[callflow] Agentive panel:", e.data.kind, e.data.title ?? "");
       if (e.data.kind === "muted") setMuted(!!e.data.value);
+      if (e.data.kind === "status") setPanel(e.data.status as PanelStatus);
+      if (e.data.kind === "call-ended") {
+        panelEndedAt.current = Date.now();
+        setCall((c) => c && ["member_answered", "customer_ringing", "in_progress", "held"].includes(c.state) ? { ...c, state: "hanging_up" } : c);
+      }
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
@@ -104,7 +116,9 @@ export default function CallDock() {
         if (c.state === "in_progress" && talkStart.current === null) talkStart.current = Date.now();
         if (c.state === "ended") tellPanel({ kind: "expect-none" });
         // Agentive confirms a hang-up ~5 s later: keep showing "Call ended" until it does
-        setCall(hungUp.current && c.state !== "ended" ? { ...c, state: "hanging_up" } : c);
+        // (the panel's own end is believed for 8 s; if the server still says the call is live after that, it was a false alarm)
+        const panelOver = Date.now() - panelEndedAt.current < 8000;
+        setCall((hungUp.current || panelOver) && c.state !== "ended" ? { ...c, state: "hanging_up" } : c);
       } catch { /* next tick */ }
       setNow(Date.now());
     }, 2000);
@@ -132,7 +146,13 @@ export default function CallDock() {
     finally { setBusy(false); }
   };
 
-  if (!AGENTIVE_ENABLED) return null;
+  // no answer from the panel for 8 s: the extension is missing (or older than 0.7.0 when it only sends the older messages)
+  useEffect(() => {
+    if (panel !== "unknown") return;
+    const t = setTimeout(() => setPanel((p) => (p === "unknown" ? (extension ? "old-extension" : "no-extension") : p)), 8000);
+    return () => clearTimeout(t);
+  }, [panel, extension]);
+
   const ended = call?.state === "ended";
   const talked = talkStart.current !== null ? Math.max(0, Math.round((now - talkStart.current) / 1000)) : 0;
   const status = error ? error
@@ -140,13 +160,24 @@ export default function CallDock() {
     : ended ? `${OUTCOME_TEXT[call.outcome ?? ""] ?? "Call ended"}${call.duration_sec ? ` · ${mmss(call.duration_sec)}` : ""}`
     : call.state === "in_progress" ? `On call · ${mmss(talked)}` : STATE_TEXT[call.state] ?? "Connecting…";
 
+  // what the sidebar light and the lead form's call bar read (lib/callStore.ts)
+  callActions.start = start; callActions.hangup = () => act("hangup"); callActions.hold = () => act(call?.state === "held" ? "unhold" : "hold");
+  callActions.answer = () => tellPanel({ kind: "answer" }); callActions.mute = () => tellPanel({ kind: "mute" }); callActions.volume = changeVolume;
+  callActions.togglePanel = () => setShowPanel((v) => !v); callActions.close = () => { setLead(null); setCall(null); setError(""); };
+  useEffect(() => {
+    setCallSnap({ panel, lead, call, live, ended, error, text: status, muted, busy, volume });
+  }, [panel, lead, call, live, ended, error, status, muted, busy, volume]);
+
+  if (!AGENTIVE_ENABLED) return null;
+  const showBox = !!lead && barLead !== lead.id;
+
   return (
     <>
       {/* the rep's Agentive panel: hidden, but loaded all day so it stays signed in and can ring */}
       {/* shown: fits between CallFlow's top bar (52 px) and the call box / Hide button, so its top (where Agentive asks
           for the microphone) is never off-screen */}
-      <div style={{ position: "fixed", right: 16, bottom: lead ? 300 : 60, zIndex: 60, width: 420, overflow: "hidden",
-        height: showPanel ? `min(680px, calc(100vh - ${(lead ? 300 : 60) + 64}px))` : 0,
+      <div style={{ position: "fixed", right: 16, bottom: showBox ? 300 : 16, zIndex: 60, width: 420, overflow: "hidden",
+        height: showPanel ? `min(680px, calc(100vh - ${(showBox ? 300 : 16) + 64}px))` : 0,
         borderRadius: 12, boxShadow: showPanel ? "0 12px 40px rgba(43,33,24,.25)" : "none", background: R.card }}>
         {/* a slim bar over the panel: ⌄ slides it down out of the way (it stays signed in) */}
         <div style={{ height: 34, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px 0 14px",
@@ -161,7 +192,7 @@ export default function CallDock() {
       </div>
 
       <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 61, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-        {lead && (
+        {showBox && lead && (
           <div role="dialog" aria-label="Call" style={{ width: 340, background: R.card, border: `1px solid ${R.line}`, borderRadius: 14,
             boxShadow: "0 12px 40px rgba(43,33,24,.22)", overflow: "hidden" }}>
             <div style={{ background: ended || error ? R.espresso : live ? R.good : R.espresso, color: "#fff", padding: "12px 14px", display: "flex", gap: 10, alignItems: "center" }}>
@@ -204,8 +235,6 @@ export default function CallDock() {
             </div>
           </div>
         )}
-        <button onClick={() => setShowPanel((v) => !v)} style={{ ...btn(), width: "auto", padding: "6px 12px", fontSize: 12, background: R.card }}
-          title="Your Agentive panel: sign in here once">{showPanel ? "Hide Agentive panel" : "Agentive panel"}</button>
       </div>
     </>
   );

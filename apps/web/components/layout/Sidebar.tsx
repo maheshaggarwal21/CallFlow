@@ -6,6 +6,7 @@ import { C, eClr, init } from "@/lib/colors";
 import { useAuth } from "@/hooks/useAuth";
 import { useSystemStatus } from "@/hooks/useSystemStatus";
 import { HOME, TABS, rankLabel } from "@/lib/tabs";
+import AgentiveLight from "@/components/crm/AgentiveLight";
 
 export default function Sidebar({ open = false }: { open?: boolean }) {
   const router   = useRouter();
@@ -141,6 +142,7 @@ export default function Sidebar({ open = false }: { open?: boolean }) {
 
       {/* Status indicators */}
       <div style={{ padding: "8px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+        {can("crm_leads") && <AgentiveLight />}
         <div style={{
           display: "flex", alignItems: "center", gap: 8,
           padding: "9px 12px", borderRadius: 10,
