@@ -25,18 +25,20 @@ export function verifySignature(header: string | undefined, raw: Buffer, secret:
 
 
 // ── Progressive dialer (client, 22 Dec 2026): the Codes-tab settings and the rule for "may a rep be served a lead now" ──
+/** The three kinds of lead the dialer can serve: callbacks due or overdue, new (never called), retries whose wait is over. */
+export type DialOrder = "callback" | "retry" | "new";
 export type DialerSettings = {
   enabled: boolean; auto_advance: boolean; countdown_sec: number;
   start: string; end: string;                 // dialer hours, IST
   max_per_hour: number | null; max_per_day: number | null; // per rep; null = no limit of ours (Agentive's own member_limit still answers if it applies)
   min_gap_min: number;                        // the same number is not served again within this many minutes
   pool: "shared" | "mine";                    // shared = unassigned leads + the rep's own; mine = only the rep's own
-  include_new: boolean; include_retry: boolean; include_callback: boolean;
-  skip_codes: string[];                       // leads whose current status code is one of these are never dialled (e.g. ["N"])
+  serve_codes: string[] | null;               // the status codes the dialer calls (a new lead counts as Z); null = every code that can be called
+  order: DialOrder[];                         // which group is served first
 };
 export const DEFAULT_DIALER: DialerSettings = {
   enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true, skip_codes: [],
+  min_gap_min: 30, pool: "shared", serve_codes: null, order: ["callback", "new", "retry"],
 };
 
 const IST_MS = 330 * 60_000;

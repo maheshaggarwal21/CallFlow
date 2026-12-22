@@ -16,6 +16,7 @@ import { Btn } from "./kit";
 
 type Lead = { id: string; name: string | null; phone10: string };
 type Status = { settings: { enabled: boolean; auto_advance: boolean; countdown_sec: number; max_per_day: number | null }; used: { hour: number; day: number }; blocked: string | null };
+const LIGHT = "#f3e7d6", DIM = "#d9c7ae";
 const savedWait = () => { try { return localStorage.getItem("cf-dialer-wait") === "1"; } catch { return false; } };
 
 export default function DialerBar() {
@@ -89,10 +90,10 @@ export default function DialerBar() {
   if (!st?.settings.enabled) return null;
   const s = st.settings;
   return (
-    <div role="region" aria-label="Dialer" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", background: R.card, border: `1px solid ${R.line}`, borderRadius: 12, padding: "10px 14px", fontSize: 13.5 }}>
-      <b>📞 Dialer</b>
+    // sits in the pinned Leads band (dark), so it is always on screen; light text for the dark background
+    <span role="region" aria-label="Dialer" style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: LIGHT }}>
       {lead && left !== null ? <>
-        <span aria-live="polite">Calling <b>{lead.name || "a lead"}</b> <span style={{ color: R.mute }}>{groupPhone(lead.phone10)}</span> in <b>{left}s</b></span>
+        <span aria-live="polite">Calling <b>{lead.name || "a lead"}</b> <span style={{ color: DIM }}>{groupPhone(lead.phone10)}</span> in <b>{left}s</b></span>
         <Btn kind="good" onClick={() => go(lead)}>Call now</Btn>
         <Btn kind="ghost" onClick={skip} disabled={busy}>Skip</Btn>
         <Btn kind="ghost" onClick={hold} title="Stop the dialer so you can fill the form; saving it carries on">Pause (fill the form)</Btn>
@@ -102,17 +103,17 @@ export default function DialerBar() {
         <Btn kind="good" onClick={advance} disabled={busy}>Resume now</Btn>
         <Btn kind="danger" onClick={stop}>Stop</Btn>
       </> : running ? <>
-        <span style={{ color: R.mute }}>{s.auto_advance ? "When this call ends, the next lead is called after a countdown." : "Save the outcome, then press Next lead."}</span>
+        <span style={{ color: DIM }}>{s.auto_advance ? "When this call ends, the next lead is called after a countdown." : "Save the outcome, then press Next lead."}</span>
         {!s.auto_advance && <Btn onClick={press} disabled={busy}>Next lead</Btn>}
         <Btn kind="danger" onClick={stop}>Stop</Btn>
       </> : <>
         <Btn onClick={press} disabled={busy || !!st.blocked} title={st.blocked ?? "Calls the next lead for you"}>Start calling session</Btn>
-        {st.blocked && <span style={{ color: R.mute }}>{st.blocked}</span>}
+        {st.blocked && <span style={{ color: DIM }}>{st.blocked}</span>}
       </>}
-      {msg && <span role="alert" style={{ color: R.bad }}>{msg}</span>}
-      {s.auto_advance && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, color: R.mute }}>
+      {msg && <span role="alert" style={{ color: "#ffb4a8", fontWeight: 600 }}>{msg}</span>}
+      {s.auto_advance && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, color: DIM }}>
         <input type="checkbox" checked={wait} onChange={(e) => toggleWait(e.target.checked)} />Pause after each call</label>}
-      <span style={{ marginLeft: "auto", color: R.mute, fontVariantNumeric: "tabular-nums" }}>This session {placed} · today {st.used.day}{s.max_per_day !== null && ` of ${s.max_per_day}`}</span>
-    </div>
+      <span style={{ color: DIM, fontSize: 12, fontVariantNumeric: "tabular-nums" }}>Session {placed} · today {st.used.day}{s.max_per_day !== null && ` of ${s.max_per_day}`}</span>
+    </span>
   );
 }

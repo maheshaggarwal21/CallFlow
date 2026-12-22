@@ -3,18 +3,25 @@
 // The Agentive panel light in the sidebar, above the FTP box (client, 22 Dec 2026): red while the rep is not signed in to the
 // Agentive panel (or CallFlow's Chrome extension isn't running), green "Ready to call" once they are. Click it to open the panel.
 // It sits in the sidebar's fixed block, so it never scrolls with the menu.
-import { R } from "@/components/report/kit";
-import { callActions, useCallPart, type PanelStatus } from "@/lib/callStore";
+import useSWR from "swr";
+import { fetcher } from "@/lib/api";
+import { callActions, useCallPart } from "@/lib/callStore";
 import { AGENTIVE_ENABLED } from "./CallDock";
 
-const LOOK: Record<PanelStatus, { tone: "ok" | "bad" | "warn" | "idle"; text: string; hint: string }> = {
-  ready: { tone: "ok", text: "Agentive · Ready to call", hint: "Signed in to the Agentive panel and Available" },
-  "signed-in": { tone: "warn", text: "Agentive · Set to Available", hint: "Signed in, but the panel doesn't say Ready: open it and set yourself Available" },
-  "signed-out": { tone: "bad", text: "Agentive · Sign in to call", hint: "Click to open the panel and sign in" },
-  "no-extension": { tone: "bad", text: "Agentive · Extension not running", hint: "Turn on CallFlow's Chrome extension (chrome://extensions) and reload" },
-  "old-extension": { tone: "warn", text: "Agentive · Update the extension", hint: "Your CallFlow Chrome extension is older than 0.7.0: install the new files" },
-  unknown: { tone: "idle", text: "Agentive · Checking…", hint: "Looking for the Agentive panel" },
-};
+type Look = { tone: "ok" | "bad" | "warn" | "idle"; text: string; hint: string };
+type Ready = { linked: boolean; ringable: boolean; reason: string | null; code: string | null };
+
+/** Red/amber/green from Agentive itself (the rep's seat: can it be rung right now?) plus whether CallFlow's extension answers. */
+function look(panel: string, r: Ready | undefined): Look {
+  if (panel === "no-extension") return { tone: "bad", text: "Agentive · Extension not running", hint: "Turn on CallFlow's Chrome extension (chrome://extensions) and reload" };
+  if (!r) return { tone: "idle", text: "Agentive · Checking…", hint: "Looking at your Agentive seat" };
+  if (!r.linked) return { tone: "bad", text: "Agentive · Not linked to you", hint: r.reason ?? "Ask the owner to link your Agentive seat" };
+  if (r.ringable) return { tone: "ok", text: "Agentive · Ready to call", hint: "Signed in to the Agentive panel and Available" };
+  const bad = r.code === "no_device" || r.code === "cannot_call";
+  const text = r.code === "no_device" ? "Agentive · Sign in to call" : r.code === "on_call" ? "Agentive · On a call" : r.code === "cooldown" ? "Agentive · Paused (missed rings)"
+    : r.code === "cannot_call" ? "Agentive · Seat can't call" : "Agentive · Set to Available";
+  return { tone: bad ? "bad" : "warn", text, hint: r.reason ?? "Open the panel and set yourself Available" };
+}
 const TONE = {
   ok: { bg: "#e5efe0", bd: "#bcd6b1", fg: "#3d6b2c", dot: "#3d8f3a" },
   bad: { bg: "#f8e3df", bd: "#e8c4bd", fg: "#a8332a", dot: "#d1432f" },
@@ -24,8 +31,9 @@ const TONE = {
 
 export default function AgentiveLight() {
   const panel = useCallPart((s) => s.panel);
+  const { data } = useSWR<Ready>(AGENTIVE_ENABLED ? "/crm/calls/ready" : null, fetcher, { refreshInterval: 15_000 });
   if (!AGENTIVE_ENABLED) return null;
-  const l = LOOK[panel];
+  const l = look(panel, data);
   const t = TONE[l.tone];
   return (
     <button type="button" onClick={() => callActions.togglePanel()} title={l.hint} aria-label={`${l.text}. ${l.hint}`}

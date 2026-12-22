@@ -65,18 +65,26 @@ test("dialer: the rep is served a lead once; claim is theirs; pool 'mine' and th
   assert.equal((await nextLead({ sub: a }, [])).lead?.id, shared);
 });
 
-test("dialer: leads whose status code is ticked in Never call these statuses are not served", async () => {
+test("dialer: serves only the ticked status codes (new = Z) and in the order set", async () => {
   await pool.query("UPDATE leads SET status = 'dropped' WHERE source = 'dialer-test'");
-  const n = await lead("6000000020", "retry");
-  await pool.query("UPDATE leads SET current_code = 'N' WHERE id = $1", [n]);
-  const ok = await lead("6000000021", "retry", { created: "NOW() - interval '1 day'" });
-  await pool.query("UPDATE leads SET next_followup_at = NOW() - interval '1 hour' WHERE id IN ($1, $2)", [n, ok]);
-  await setDialer({ skip_codes: ["N"], include_new: false, include_callback: false });
-  const r = await nextLead({ sub: a }, []);
-  assert.notEqual(r.lead?.id, n);
-  await setDialer({ skip_codes: [], include_new: false, include_callback: false });
-  await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE source = 'dialer-test'");
-  assert.ok((await nextLead({ sub: a }, [])).lead);
+  // all three kinds belong to rep a, and the pool is "mine", so leads of the demo data can't get in the way
+  const retryA = await lead("6000000020", "retry", { due: "NOW() - interval '1 hour'", assigned: a });
+  const cbD = await lead("6000000021", "callback", { due: "NOW() - interval '2 hours'", assigned: a });
+  const fresh = await lead("6000000022", "new", { assigned: a });
+  await pool.query("UPDATE leads SET current_code = 'A' WHERE id = $1", [retryA]);
+  await pool.query("UPDATE leads SET current_code = 'D' WHERE id = $1", [cbD]);
+  const pick = async (cfg: object) => {
+    await setDialer({ pool: "mine", ...cfg });
+    await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE source = 'dialer-test'");
+    return (await nextLead({ sub: a }, [])).lead?.id;
+  };
+  assert.equal(await pick({ serve_codes: ["A"] }), retryA);
+  assert.equal(await pick({ serve_codes: ["D"] }), cbD);
+  assert.equal(await pick({ serve_codes: ["Z"] }), fresh);
+  assert.equal(await pick({ serve_codes: ["N"] }), undefined);                                   // a code nothing carries
+  assert.equal(await pick({ serve_codes: null, order: ["retry", "new", "callback"] }), retryA);
+  assert.equal(await pick({ serve_codes: null, order: ["new", "retry", "callback"] }), fresh);
+  assert.equal(await pick({ serve_codes: null, order: ["callback", "retry", "new"] }), cbD);
 });
 
 test("dialer: off, outside hours and over the hourly cap refuse with a sentence", async () => {

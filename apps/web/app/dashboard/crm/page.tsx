@@ -83,6 +83,7 @@ function LeadsBoard() {
     try { if (activeKey) localStorage.setItem(activeKey, id); } catch { /* as above */ }
   };
   useEffect(() => { if (open) setActive(open); }, [open]);
+  useEffect(() => { if (!open) return; const t = setTimeout(() => reveal(open, false), 250); return () => clearTimeout(t); }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Who else is on this tab and on which lead (client, 1 Dec 2026): say where I am every 5 s while the page is
   // in view, and at once when I move to another lead
@@ -103,7 +104,7 @@ function LeadsBoard() {
   for (const p of others) if (p.lead) presentOn.set(p.lead.id, [...(presentOn.get(p.lead.id) ?? []), p]);
   // a face clicked: go to the lead that person is on, like Google Sheets, with the leads around it (client, 2 Dec
   // 2026); not on screen → All leads opens the page it is on (filters cleared only if they hide it)
-  const [jump, setJump] = useState<{ id: string; at: number } | null>(null);
+  const [jump, setJump] = useState<{ id: string; at: number; silent?: boolean } | null>(null);
   const jumpTo = (p: Present) => {
     if (!p.lead) return setToast(`${p.name} hasn't picked a lead yet.`);
     const id = p.lead.id;
@@ -112,7 +113,19 @@ function LeadsBoard() {
     if (row) return row.scrollIntoView({ behavior: "smooth", block: "center" });
     setJump({ id, at: Date.now() });
   };
+  // The lead the form is on (a call started, or the form just closed) is shown with the leads around it (client, 22 Dec 2026).
+  // No message if it can't be found (it may have left the list when its status was saved). `always` = even when already on screen.
+  const reveal = (id: string, always: boolean) => {
+    const row = document.querySelector<HTMLElement>(`tr[data-lead="${id}"]`);
+    if (row) {
+      const r = row.getBoundingClientRect();
+      if (always || r.top < 160 || r.bottom > window.innerHeight - 40) row.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    setJump({ id, at: Date.now(), silent: true });
+  };
   const jumped = (r: "done" | "hidden" | "error") => {
+    if (jump?.silent) return setJump(null);
     if (r === "hidden" && (q || Object.values(f).some(Boolean))) return clearFilters();   // the jump runs again unfiltered
     if (r !== "done") setToast(r === "hidden" ? "That lead is no longer in the list." : "Couldn't open that lead, try again.");
     setJump(null);
@@ -254,6 +267,8 @@ function LeadsBoard() {
             <b style={{ fontSize: 17, color: c, fontVariantNumeric: "tabular-nums" }}>{v ?? "—"}</b>
           </span>
         ))}
+        {/* the dialer's Start button and controls: in the pinned band, so they never scroll away (client, 22 Dec 2026) */}
+        <DialerBar />
         {/* the others on this tab; click one to go to their lead */}
         {others.length > 0 && <span style={{ marginLeft: "auto", display: "flex", alignItems: "center" }} aria-label="Also on Leads">
           {others.map((p, i) => (
@@ -324,8 +339,6 @@ function LeadsBoard() {
       </div>
       </div>
 
-      <DialerBar />
-
       {toast && <div role="status" style={{ background: toast.startsWith("!") ? "#f8e3df" : "#e5efe0", color: toast.startsWith("!") ? R.bad : R.good, borderRadius: 12, padding: "10px 14px", fontWeight: 600, fontSize: 13.5 }}>{toast}</div>}
 
       {next && (
@@ -349,7 +362,7 @@ function LeadsBoard() {
           </PresentOn.Provider>
         </>}
 
-      <LeadDrawer leadId={open} onClose={() => { setOpen(null); refreshAll(); }} onSaved={(m) => { setToast(m); refreshAll(); window.dispatchEvent(new Event("cf-outcome-saved")); }} isOwner={isOwner} />
+      <LeadDrawer leadId={open} onClose={() => { const id = open; setOpen(null); refreshAll(); if (id) setTimeout(() => reveal(id, true), 350); }} onSaved={(m) => { setToast(m); refreshAll(); window.dispatchEvent(new Event("cf-outcome-saved")); }} isOwner={isOwner} />
     </div>
   );
 }
@@ -373,7 +386,7 @@ function Section({ title, rows, onOpen, now, meId, empty, anchor, edit }: {
 }
 
 function AllLeads({ f, size, jump, onJumped, onOpen, now, meId, newSince, edit }: {
-  f: Filters; size: number; jump: { id: string; at: number } | null; onJumped: (r: "done" | "hidden" | "error") => void;
+  f: Filters; size: number; jump: { id: string; at: number; silent?: boolean } | null; onJumped: (r: "done" | "hidden" | "error") => void;
   onOpen: (id: string) => void; now: number; meId: string; newSince: number; edit?: TableEdit;
 }) {
   const [sort, setSort] = useState<SortState>({ sort: "created_at", dir: "desc" });

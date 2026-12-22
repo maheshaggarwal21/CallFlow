@@ -314,11 +314,12 @@ function UserColors() {
 
 // The Agentive progressive dialer (client, 22 Dec 2026). Same defaults as DEFAULT_DIALER in the API (lib/agentive.ts).
 type DialerCfg = { enabled: boolean; auto_advance: boolean; countdown_sec: number; start: string; end: string; max_per_hour: number | null; max_per_day: number | null;
-  min_gap_min: number; pool: "shared" | "mine"; include_new: boolean; include_retry: boolean; include_callback: boolean; skip_codes: string[] };
+  min_gap_min: number; pool: "shared" | "mine"; serve_codes: string[] | null; order: DialOrder[] };
+type DialOrder = "callback" | "retry" | "new";
 const DIALER_DEFAULT: DialerCfg = { enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", include_new: true, include_retry: true, include_callback: true, skip_codes: [] };
+  min_gap_min: 30, pool: "shared", serve_codes: null, order: ["callback", "new", "retry"] };
 
-function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; codes: Record<string, { label: string }>; onSaved: () => void }) {
+function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; codes: Record<string, { label: string; role?: string }>; onSaved: () => void }) {
   const [v, setV] = useState<DialerCfg>({ ...DIALER_DEFAULT, ...stored });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -334,9 +335,15 @@ function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; 
   const num = (value: number | null, onChange: (n: number | null) => void, label: string, min: number, max: number, blank = false) =>
     <input type="number" aria-label={label} min={min} max={max} value={value ?? ""} placeholder={blank ? "No limit" : undefined}
       onChange={(e) => onChange(e.target.value === "" && blank ? null : Number(e.target.value))} style={{ ...inputStyle, width: 90 }} />;
-  const tick = (key: "include_new" | "include_retry" | "include_callback", label: string) =>
-    <label key={key} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-      <input type="checkbox" checked={v[key]} onChange={(e) => set({ [key]: e.target.checked })} />{label}</label>;
+  // which codes the dialer can call: a retry or callback code, and Z (a new lead has no code in the database; the Leads page shows it as Z)
+  const kindOf = (c: string): DialOrder | null => c === "Z" ? "new" : codes[c]?.role === "retry" ? "retry" : codes[c]?.role === "callback" || codes[c]?.role === "other" ? "callback" : null;
+  const letters = Object.keys(codes).sort();
+  const callable = letters.filter((c) => kindOf(c));
+  const picked = new Set(v.serve_codes ?? callable);
+  const toggle = (c: string, on: boolean) => { const n = new Set(picked); if (on) n.add(c); else n.delete(c); set({ serve_codes: callable.filter((x) => n.has(x)) }); };
+  const GROUP: Record<DialOrder, string> = { callback: "Callbacks due or overdue", retry: "Retries whose wait is over", new: "New leads (never called)" };
+  const lettersOf = (g: DialOrder) => callable.filter((c) => kindOf(c) === g).join(", ");
+  const move = (i: number, d: -1 | 1) => { const o = [...v.order]; const k = i + d; if (k < 0 || k >= o.length) return; [o[i], o[k]] = [o[k], o[i]]; set({ order: o }); };
   return (
     <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
       <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>📞 Agentive dialer</h2>
@@ -356,17 +363,25 @@ function DialerPanel({ stored, codes, onSaved }: { stored?: Partial<DialerCfg>; 
         {row("Calls per rep", line(num(v.max_per_hour, (n) => set({ max_per_hour: n }), "Calls per hour", 1, 1000, true), <span key="h">an hour,</span>,
           num(v.max_per_day, (n) => set({ max_per_day: n }), "Calls per day", 1, 5000, true), <span key="d">a day</span>),
           "Our own cap per rep. Leave empty for none: the half-yearly plan has no daily allowance")}
-        {row("Never call these statuses", line(...Object.keys(codes).sort().map((c) =>
-          <label key={c} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-            <input type="checkbox" checked={v.skip_codes.includes(c)}
-              onChange={(e) => set({ skip_codes: e.target.checked ? [...v.skip_codes, c] : v.skip_codes.filter((x) => x !== c) })} />
-            <CodeChip code={c} />{codes[c].label}</label>)),
-          "Leads whose latest status is ticked are never served by the dialer. They stay in the Leads list for reps to call by hand")}
+        {row("Statuses called", <div style={{ display: "grid", gap: 6 }}>{letters.map((c) => {
+          const k = kindOf(c);
+          return <label key={c} title={k ? undefined : "This status closes or converts a lead, so it is never called"}
+            style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600, opacity: k ? 1 : 0.5 }}>
+            <input type="checkbox" checked={!!k && picked.has(c)} disabled={!k} onChange={(e) => toggle(c, e.target.checked)} />
+            <CodeChip code={c} />{codes[c].label}
+            <span style={{ fontWeight: 400, color: R.mute, fontSize: 12 }}>{k ? `· ${k === "new" ? "new leads" : k === "retry" ? "retry" : "callback"}` : "· closed or joined: never called"}</span></label>;
+        })}</div>, "Only ticked statuses are called. A new lead counts as Z. Retry and callback leads are called once their time has come")}
+        {row("Order of calling", <div style={{ display: "grid", gap: 6 }}>{v.order.map((g, i) =>
+          <div key={g} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 22, color: R.mute }}>{i + 1}.</span>
+            <span style={{ minWidth: 250 }}>{GROUP[g]} <span style={{ fontWeight: 400, color: R.mute, fontSize: 12 }}>({lettersOf(g) || "none"})</span></span>
+            <Btn kind="ghost" onClick={() => move(i, -1)} disabled={i === 0} title="Call earlier" style={{ padding: "3px 9px" }}>▲</Btn>
+            <Btn kind="ghost" onClick={() => move(i, 1)} disabled={i === v.order.length - 1} title="Call later" style={{ padding: "3px 9px" }}>▼</Btn>
+          </div>)}</div>, "The dialer finishes the first group before the next. Inside a group: oldest due first; new leads newest first")}
         {row("Same number again after", line(num(v.min_gap_min, (n) => set({ min_gap_min: n ?? 30 }), "Minutes between calls to one number", 0, 1440), <span key="t">minutes</span>))}
         {row("Which leads", <select aria-label="Lead pool" value={v.pool} onChange={(e) => set({ pool: e.target.value as DialerCfg["pool"] })} style={{ ...inputStyle, maxWidth: 420 }}>
           <option value="shared">Unassigned leads and the rep&apos;s own</option>
           <option value="mine">Only the rep&apos;s own leads</option></select>)}
-        {row("Statuses served", line(tick("include_callback", "Callbacks due"), tick("include_new", "New"), tick("include_retry", "Retries due")))}
       </tbody></table>
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 10 }}>
         <Btn onClick={save} disabled={busy}>{busy ? "Saving…" : "Save dialer settings"}</Btn>
