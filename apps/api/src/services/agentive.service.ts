@@ -42,18 +42,22 @@ async function call<T = any>(method: string, path: string, body?: unknown, idemp
 // ── Team members (cached: readiness checks must not spend the 120 reads a minute) ──
 type Member = { id: number; email: string; name: string; calling_mode: string; ringable_now: boolean; not_ringable_reason: string | null; can_click_to_call: boolean };
 let members: { at: number; list: Member[] } | null = null;
-async function listMembers(): Promise<Member[]> {
-  if (members && Date.now() - members.at < 20_000) return members.list;
-  const j = await call("GET", "/members");
-  members = { at: Date.now(), list: j.data ?? j.members ?? [] };
-  return members.list;
+let inflight: Promise<Member[]> | null = null;
+/** The seat list, at most `maxAgeMs` old. Concurrent callers share one request to Agentive, and a failed read serves the previous list (reads are 120 a minute for the whole account). */
+async function listMembers(maxAgeMs = 20_000): Promise<Member[]> {
+  if (members && Date.now() - members.at < maxAgeMs) return members.list;
+  inflight ??= call("GET", "/members")
+    .then((j) => { members = { at: Date.now(), list: j.data ?? j.members ?? [] }; return members.list; })
+    .catch((e) => { if (members) return members.list; throw e; })
+    .finally(() => { inflight = null; });
+  return inflight;
 }
 
 /** The Agentive member a CallFlow user is: employees.agentive_member_id, else the same email. */
-async function memberOf(employeeId: string): Promise<Member | null> {
+async function memberOf(employeeId: string, maxAgeMs?: number): Promise<Member | null> {
   const { rows: [e] } = await pool.query("SELECT email, role, agentive_member_id FROM employees WHERE id = $1", [employeeId]);
   if (!e) return null;
-  const list = await listMembers();
+  const list = await listMembers(maxAgeMs);
   const m = list.find((x) => e.agentive_member_id ? x.id === e.agentive_member_id : x.email?.toLowerCase() === String(e.email ?? "").toLowerCase());
   if (!m || e.agentive_member_id) return m ?? null; // a seat the Super Admin saved on the user is trusted
   // an email-only match must not let a lower rank call as a higher rank's seat (an Admin editing a User's email to the owner's seat email)
@@ -119,10 +123,10 @@ const NOT_RINGABLE: Record<string, string> = {
 };
 export const notRingableText = (reason: string | null) => (reason && NOT_RINGABLE[reason]) || "Agentive can't ring you right now.";
 
-/** `fresh` skips the 20 s member cache: the sidebar asks for it right after a call ends and while the seat is on a call. */
+/** `fresh` = accept a seat list at most 4 s old instead of 20 s: the sidebar asks for it right after a call ends and while the seat is on a call.
+ *  It can never force a new read more than once every 4 s for the whole server, whoever asks. */
 export async function ready(employeeId: string, fresh = false) {
-  if (fresh) members = null;
-  const m = await memberOf(employeeId);
+  const m = await memberOf(employeeId, fresh ? 4_000 : undefined);
   if (!m) return { linked: false, ringable: false, reason: "Your Agentive login isn't linked to CallFlow. Ask the owner.", code: "not_linked", mode: null };
   if (!m.can_click_to_call) return { linked: true, ringable: false, reason: "Your Agentive seat can't place calls. Ask the owner.", code: "cannot_call", mode: m.calling_mode };
   // code = Agentive's not_ringable_reason (no_device = the panel isn't signed in), for the sidebar light
