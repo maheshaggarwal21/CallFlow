@@ -52,13 +52,13 @@ const usersGate = [requireAuth, requirePermission("users")] as const;
 seatsRouter.get("/seats/:employeeId", ...usersGate, async (req, res) => {
   if (!uuid.safeParse(req.params.employeeId).success) throw new CrmError(404, "User not found");
   await assertCanManageSeat(user(req), req.params.employeeId);
-  return res.json(await seatsFor(req.params.employeeId));
+  return res.json(await seatsFor(req.params.employeeId, user(req).role));
 });
 seatsRouter.put("/seats/:employeeId", ...usersGate, async (req, res) => {
   const p = z.object({ member_id: z.number().int().positive().nullable() }).safeParse(req.body);
   if (!uuid.safeParse(req.params.employeeId).success || !p.success) throw new CrmError(400, "member_id must be a seat number or null");
   await assertCanManageSeat(user(req), req.params.employeeId);
-  return res.json(await linkSeat(req.params.employeeId, p.data.member_id));
+  return res.json(await linkSeat(user(req), req.params.employeeId, p.data.member_id));
 });
 seatsRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
   if (err instanceof CrmError) return res.status(err.status).json({ error: err.message, message: err.message, ...err.extra });

@@ -6,7 +6,7 @@ import { useState, type CSSProperties } from "react";
 import useSWR from "swr";
 import { api, fetcher } from "@/lib/api";
 
-type Seat = { id: number; name: string; email: string; taken_by: string | null };
+type Seat = { id: number; name: string; email: string; taken_by: string | null; locked: boolean };
 type Seats = { seats: Seat[]; current: { member_id: number; how: "saved" | "email" } | null; suggested: number | null };
 
 export default function AgentiveSeat({ employeeId, input, hint }: { employeeId: string; input: CSSProperties; hint: CSSProperties }) {
@@ -26,7 +26,7 @@ export default function AgentiveSeat({ employeeId, input, hint }: { employeeId: 
       <select value={cur} onChange={(e) => save(e.target.value ? Number(e.target.value) : null)} style={input}>
         <option value="">— Not linked (can&apos;t call) —</option>
         {data.seats.map((s) => (
-          <option key={s.id} value={s.id}>{s.name} · {s.email}{s.taken_by ? ` (also ${s.taken_by}'s)` : ""}</option>
+          <option key={s.id} value={s.id} disabled={s.locked}>{s.name} · {s.email}{s.taken_by ? ` (also ${s.taken_by}'s)` : ""}</option>
         ))}
       </select>
       <span style={{ ...hint, display: "block", marginTop: 6, fontSize: 12.5 }}>
