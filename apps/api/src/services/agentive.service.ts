@@ -85,13 +85,12 @@ export async function seatsFor(employeeId: string) {
   return { seats, current, suggested };
 }
 
-/** Save (or clear) the seat on a user. A seat belongs to one person: refused when another user holds it. */
+/** Save (or clear) the seat on a user. A seat may be used by more than one CallFlow user (client, 22 Dec 2026); Agentive allows one call at a time per seat. */
 export async function linkSeat(employeeId: string, memberId: number | null) {
   if (memberId !== null) {
     const s = await seatsFor(employeeId);
     const seat = s.seats.find((x) => x.id === memberId);
     if (!seat) throw new CrmError(400, "That Agentive seat doesn't exist");
-    if (seat.taken_by) throw new CrmError(409, `That seat is already ${seat.taken_by}'s`);
   }
   await pool.query("UPDATE employees SET agentive_member_id = $2 WHERE id = $1", [employeeId, memberId]);
   return seatsFor(employeeId);

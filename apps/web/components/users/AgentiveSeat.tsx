@@ -1,7 +1,7 @@
 "use client";
 
 // Users form (Super Admin): which Agentive seat this person calls from (client, 22 Dec 2026). Saves on pick.
-// A seat is matched by email on its own; pick one here when the emails differ. One seat = one person.
+// A seat is matched by email on its own; pick one here when the emails differ. A seat can be shared by two CallFlow users, but Agentive allows only one call at a time on it; Agentive's Terms say one login per person.
 import { useState, type CSSProperties } from "react";
 import useSWR from "swr";
 import { api, fetcher } from "@/lib/api";
@@ -26,7 +26,7 @@ export default function AgentiveSeat({ employeeId, input, hint }: { employeeId: 
       <select value={cur} onChange={(e) => save(e.target.value ? Number(e.target.value) : null)} style={input}>
         <option value="">— Not linked (can&apos;t call) —</option>
         {data.seats.map((s) => (
-          <option key={s.id} value={s.id} disabled={!!s.taken_by}>{s.name} · {s.email}{s.taken_by ? ` (${s.taken_by}'s)` : ""}</option>
+          <option key={s.id} value={s.id}>{s.name} · {s.email}{s.taken_by ? ` (also ${s.taken_by}'s)` : ""}</option>
         ))}
       </select>
       <span style={{ ...hint, display: "block", marginTop: 6, fontSize: 12.5 }}>
