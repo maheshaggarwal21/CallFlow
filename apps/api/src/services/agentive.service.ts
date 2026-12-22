@@ -9,9 +9,9 @@
  */
 import { randomUUID } from "crypto";
 import pool from "../db/pool";
-import { claimLock, CrmError, releaseLock } from "./crm.service";
+import { claimLock, CrmError, getSetting, releaseLock } from "./crm.service";
 import { uploadAudioObject } from "./storage.service";
-import { stateOf, verifySignature } from "../lib/agentive";
+import { DEFAULT_DIALER, dialerBlock, stateOf, verifySignature, type DialerSettings } from "../lib/agentive";
 export { verifySignature };
 
 const BASE = process.env.AGENTIVE_API_BASE || "https://api.agentive.co.in/api/public/v1";
@@ -291,4 +291,51 @@ export async function handleWebhook(evt: any) {
        WHERE recording_status = 'none' AND c2c_id IS NOT NULL AND (agentive_call_id = $1 OR c2c_id = $2)`, [d.call_id ?? d.id ?? null, d.click_to_call_id ?? null]);
     if (row) await copyRecording(row);
   }
+}
+
+// ── Progressive dialer (client, 22 Dec 2026): serves the rep the next lead; the call itself goes through startCall ──
+const dialerSettings = () => getSetting<DialerSettings>("dialer", DEFAULT_DIALER);
+
+/** Rings this rep started in the last hour and since midnight IST (refused starts don't count). */
+async function ringsOf(employeeId: string) {
+  const { rows: [r] } = await pool.query(
+    `SELECT count(*) FILTER (WHERE created_at > NOW() - interval '1 hour')::int AS hour,
+            count(*) FILTER (WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')::int AS day
+     FROM agentive_calls WHERE employee_id = $1 AND state <> 'failed_to_start'`, [employeeId]);
+  return r as { hour: number; day: number };
+}
+
+export async function dialerStatus(employeeId: string) {
+  const [s, used] = await Promise.all([dialerSettings(), ringsOf(employeeId)]);
+  return { settings: s, used, blocked: dialerBlock(s, new Date(), used.hour, used.day) };
+}
+
+/** Claim and return the rep's next lead, in the Leads page's order (callbacks due/overdue, new, retries). `skip` = leads the rep passed over. */
+export async function nextLead(user: { sub: string }, skip: string[]) {
+  const { settings: s, used, blocked } = await dialerStatus(user.sub);
+  if (blocked) throw new CrmError(409, blocked);
+  for (const id of skip) await releaseLock(id, user.sub);
+  const statuses = [s.include_new && "new", s.include_retry && "retry", s.include_callback && "callback"].filter(Boolean);
+  const { rows } = await pool.query(
+    `WITH c AS (
+       SELECT l.id, l.name, l.phone10, l.status, l.next_followup_at, l.created_at,
+              CASE WHEN l.status = 'callback' AND l.next_followup_at < NOW() + interval '15 minutes' THEN 0
+                   WHEN l.status = 'new' THEN 1 ELSE 2 END AS bucket
+       FROM leads l
+       WHERE l.status = ANY($2::text[])
+         AND (l.status = 'new' OR (l.status = 'callback' AND l.next_followup_at < NOW() + interval '15 minutes')
+              OR (l.status = 'retry' AND (l.next_followup_at IS NULL OR l.next_followup_at <= NOW())))
+         AND ($3 = 'shared' AND (l.assigned_to IS NULL OR l.assigned_to = $1) OR l.assigned_to = $1)
+         AND (l.locked_by IS NULL OR l.locked_by = $1 OR l.locked_until < NOW())
+         AND l.phone10 ~ '^[6-9][0-9]{9}$'
+         AND (l.ai_status IS NULL OR l.ai_status <> 'queued')
+         AND l.id <> ALL($4::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.state <> 'failed_to_start'
+                         AND a.created_at > NOW() - make_interval(mins => $5))
+         AND (SELECT count(*) FROM agentive_calls a WHERE a.phone10 = l.phone10 AND a.created_at > NOW() - interval '1 day') < 10
+     ) SELECT id, name, phone10, status FROM c ORDER BY bucket, CASE WHEN bucket = 1 THEN NULL ELSE next_followup_at END NULLS LAST, created_at DESC LIMIT 50`,
+    [user.sub, statuses, s.pool, skip, s.min_gap_min]);
+  // two reps finishing together: claimLock is one atomic UPDATE, so the loser simply takes the next lead
+  for (const l of rows) if ((await claimLock(l.id, user.sub)).mine) return { lead: l as { id: string; name: string | null; phone10: string; status: string }, used };
+  return { lead: null, used };
 }

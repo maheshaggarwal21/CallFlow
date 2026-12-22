@@ -112,6 +112,17 @@ export default function CallDock() {
     return () => { clearInterval(t); clearInterval(tick); };
   }, [live, call?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the dialer's trigger (client, 22 Dec 2026): a call the rep talked on ended (hung up or finished); not a ring the rep never answered
+  const endedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!call || endedFor.current === call.id) return;
+    const over = call.state === "ended" ? !["member_no_answer", "member_declined", "canceled", "failed"].includes(call.outcome ?? "")
+      : call.state === "hanging_up" && talkStart.current !== null;
+    if (!over) return;
+    endedFor.current = call.id;
+    window.dispatchEvent(new CustomEvent("cf-call-ended", { detail: call.lead_id }));
+  }, [call]);
+
   const act = async (action: "hangup" | "hold" | "unhold") => {
     if (!call) return;
     setBusy(true);

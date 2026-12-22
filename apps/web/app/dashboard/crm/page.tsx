@@ -14,6 +14,7 @@ import { useCrmCodes } from "@/hooks/useCrmCodes";
 import { Btn, CRM_CSS, NoAccess, SectionTitle, inputStyle } from "@/components/crm/kit";
 import LeadTable, { ActiveLead, PresentOn, presentColor, type Present, type SortState, type TableEdit } from "@/components/crm/LeadTable";
 import LeadDrawer from "@/components/crm/LeadDrawer";
+import DialerBar from "@/components/crm/DialerBar";
 import { Icon } from "@/components/crm/icons";
 import Pagination from "@/components/ui/Pagination";
 
@@ -323,6 +324,8 @@ function LeadsBoard() {
       </div>
       </div>
 
+      <DialerBar />
+
       {toast && <div role="status" style={{ background: toast.startsWith("!") ? "#f8e3df" : "#e5efe0", color: toast.startsWith("!") ? R.bad : R.good, borderRadius: 12, padding: "10px 14px", fontWeight: 600, fontSize: 13.5 }}>{toast}</div>}
 
       {next && (
@@ -346,7 +349,7 @@ function LeadsBoard() {
           </PresentOn.Provider>
         </>}
 
-      <LeadDrawer leadId={open} onClose={() => { setOpen(null); refreshAll(); }} onSaved={(m) => { setToast(m); refreshAll(); }} isOwner={isOwner} />
+      <LeadDrawer leadId={open} onClose={() => { setOpen(null); refreshAll(); }} onSaved={(m) => { setToast(m); refreshAll(); window.dispatchEvent(new Event("cf-outcome-saved")); }} isOwner={isOwner} />
     </div>
   );
 }

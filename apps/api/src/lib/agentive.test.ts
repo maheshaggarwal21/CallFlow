@@ -28,3 +28,17 @@ test("call state from Agentive's object", () => {
   assert.equal(stateOf({ state: "completed", active: false, outcome: "completed" }), "ended");
   assert.equal(stateOf({ state: "member_no_answer", outcome: "member_no_answer" }), "ended");
 });
+
+import { DEFAULT_DIALER, dialerBlock } from "./agentive";
+test("dialerBlock: off, hours (IST) and the hourly and daily caps", () => {
+  const on = { ...DEFAULT_DIALER, enabled: true, max_per_hour: 55, max_per_day: 280 };
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 22, h, m) - 330 * 60_000); // IST wall time on 22 Dec
+  assert.match(dialerBlock(DEFAULT_DIALER, at(12), 0, 0) ?? "", /switched off/);
+  assert.equal(dialerBlock(on, at(12), 0, 0), null);
+  assert.equal(dialerBlock(on, at(9, 0), 0, 0), null);
+  assert.match(dialerBlock(on, at(8, 59), 0, 0) ?? "", /hours/);
+  assert.match(dialerBlock(on, at(21, 0), 0, 0) ?? "", /hours/);
+  assert.match(dialerBlock(on, at(12), 55, 0) ?? "", /this hour/);
+  assert.match(dialerBlock(on, at(12), 0, 280) ?? "", /today/);
+  assert.equal(dialerBlock({ ...on, max_per_hour: null, max_per_day: null }, at(12), 999, 9999), null); // no limit of ours
+});

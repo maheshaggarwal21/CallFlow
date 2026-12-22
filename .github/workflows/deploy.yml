@@ -63,6 +63,7 @@ jobs:
         env:
           NEXT_PUBLIC_API_BASE_URL: /api/v1
           NEXT_PUBLIC_CRM_ENABLED: "true"
+          NEXT_PUBLIC_AGENTIVE_ENABLED: "true"
         run: |
           (cd packages/shared-types && npm ci && npm run build)
           cd apps/web && npm ci && npx next build

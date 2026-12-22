@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/requirePermission";
 import { CrmError } from "../services/crm.service";
-import { assertCanManageSeat, control, getCall, handleWebhook, linkSeat, ready, seatsFor, startCall, verifySignature } from "../services/agentive.service";
+import { assertCanManageSeat, control, dialerStatus, getCall, nextLead, handleWebhook, linkSeat, ready, seatsFor, startCall, verifySignature } from "../services/agentive.service";
 
 // Mounted at /api/v1/crm/calls (rep routes) and /api/v1/agentive (Agentive's webhook) only when AGENTIVE_ENABLED=true.
 export const callsRouter = Router();
@@ -15,6 +15,13 @@ const uuid = z.string().uuid();
 const lastStart = new Map<string, number>();
 
 callsRouter.get("/ready", async (req, res) => res.json(await ready(user(req).sub)));
+
+callsRouter.get("/dialer/status", async (req, res) => res.json(await dialerStatus(user(req).sub)));
+callsRouter.post("/dialer/next", async (req, res) => {
+  const p = z.object({ skip: z.array(uuid).max(200).default([]) }).safeParse(req.body ?? {});
+  if (!p.success) throw new CrmError(400, "skip must be a list of lead ids");
+  return res.json(await nextLead(user(req), p.data.skip));
+});
 
 callsRouter.post("/", async (req, res) => {
   const p = z.object({ lead_id: uuid }).safeParse(req.body);
