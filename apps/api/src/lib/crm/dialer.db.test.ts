@@ -63,6 +63,10 @@ test("dialer: each lead takes the first slot it fits; overdue slot, status slots
   assert.deepEqual(await sequence({ slots: ["Z", null, null, null, null, null, null, null, null, null] }), [fresh]);
   assert.deepEqual(await sequence({ slots: ["overdue", null, null, null, null, null, null, null, null, null] }), [lateD]);
   assert.deepEqual(await sequence({ slots: [null, null, null, null, null, null, null, null, null, null] }), []);
+  // a closed lead that carries the code Z (the old "unused" code) is not a new lead: the Z position never serves it
+  const closedZ = await lead("6000000006", "dnc", { assigned: a });
+  await pool.query("UPDATE leads SET current_code = 'Z' WHERE id = $1", [closedZ]);
+  assert.ok(!(await sequence({ slots: ["Z", "A", null, null, null, null, null, null, null, null] })).includes(closedZ));
   // a closed lead (code I, status dnc) is called only when its code sits in a slot
   const closedI = await lead("6000000005", "dnc", { assigned: a });
   await pool.query("UPDATE leads SET current_code = 'I' WHERE id = $1", [closedI]);

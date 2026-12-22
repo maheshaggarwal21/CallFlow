@@ -12,7 +12,7 @@ import pool from "../db/pool";
 import { claimLock, CrmError, getSetting, releaseLock } from "./crm.service";
 import { uploadAudioObject } from "./storage.service";
 import { phone10 as toPhone10, isFullPhone10 } from "../lib/crm/phone";
-import { DEFAULT_DIALER, dialerBlock, slotCodes, stateOf, verifySignature, type DialerSettings } from "../lib/agentive";
+import { DEFAULT_DIALER, dialerBlock, slotCodes, stateOf, verifySignature, withLegacySlots, type DialerSettings } from "../lib/agentive";
 export { verifySignature };
 
 const BASE = process.env.AGENTIVE_API_BASE || "https://api.agentive.co.in/api/public/v1";
@@ -162,8 +162,9 @@ export async function startCall(leadId: string, user: User) {
   if (busy) throw new CrmError(409, "You're already on a call.", { call_id: busy.id });
   const { rows: [lead] } = await pool.query("SELECT id, name, phone10, status, current_code FROM leads WHERE id = $1", [leadId]);
   if (!lead) throw new CrmError(404, "Lead not found");
-  // a closed lead is called only when the owner ticked its status code under "Statuses called" on the Codes tab
-  if (lead.status === "dnc" && !slotCodes((await dialerSettingsFor(user.sub)).slots).includes(lead.current_code)) throw new CrmError(409, "This lead is marked Do not call.");
+  // a closed lead is called only when its status code sits in one of the rep's dialer positions (Codes tab). Z is not a closed code
+  // here: it means "new", and the few leads that are closed AND coded Z stay closed.
+  if (lead.status === "dnc" && (lead.current_code === "Z" || !slotCodes((await dialerSettingsFor(user.sub)).slots).includes(lead.current_code))) throw new CrmError(409, "This lead is marked Do not call.");
   if (!/^[6-9]\d{9}$/.test(lead.phone10 ?? "")) throw new CrmError(400, "This lead's phone number isn't valid. Fix it first.");
   const lock = await claimLock(leadId, user.sub);
   if (!lock.mine) throw new CrmError(423, `${lock.locked_by_name} is on this lead`, { locked_by: lock.locked_by_name });
@@ -319,7 +320,7 @@ export async function handleWebhook(evt: any) {
 /** A rep's dialer settings: the built-in defaults, then the owner's "Everyone" settings, then this rep's own (Codes tab → Agentive dialer, a rep picked at the top). */
 export async function dialerSettingsFor(employeeId: string): Promise<DialerSettings> {
   const [all, own] = await Promise.all([getSetting<Partial<DialerSettings>>("dialer", {}), getSetting<Partial<DialerSettings>>(`dialer_user:${employeeId}`, {})]);
-  return { ...DEFAULT_DIALER, ...all, ...own };
+  return { ...DEFAULT_DIALER, ...withLegacySlots(all), ...withLegacySlots(own) };
 }
 
 /** Rings this rep started in the last hour and since midnight IST (refused starts don't count). */
@@ -346,7 +347,8 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
   const { rows } = await pool.query(
     `WITH c AS (
        SELECT l.id, l.name, l.phone10, l.status, l.next_followup_at, l.created_at,
-              COALESCE(CASE WHEN l.status = 'new' THEN 'Z' ELSE l.current_code END, '-') AS eff,
+              -- Z = a new lead only: a closed or joined lead that happens to carry the code Z never matches it
+              COALESCE(CASE WHEN l.status = 'new' THEN 'Z' WHEN l.current_code = 'Z' THEN NULL ELSE l.current_code END, '-') AS eff,
               (l.status = 'callback' AND l.next_followup_at < NOW() - interval '15 minutes') AS late
        FROM leads l
        WHERE l.status IN ('new', 'retry', 'callback', 'dnc', 'converted')

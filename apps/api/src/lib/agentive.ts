@@ -44,6 +44,12 @@ export const DEFAULT_DIALER: DialerSettings = {
   min_gap_min: 30, pool: "shared", old_days: null, old_since: null,
   slots: ["overdue", "G", "D", "E", "Z", "A", null, null, null, null],
 };
+/** A row saved before the ten slots existed carried `serve_codes`: keep which codes it allowed, so an earlier exclusion is not lost. */
+export function withLegacySlots<T extends { slots?: unknown; serve_codes?: unknown }>(row: T): T {
+  if (row.slots || !Array.isArray(row.serve_codes)) return row;
+  const codes = (row.serve_codes as unknown[]).filter((c): c is string => typeof c === "string" && /^[A-Z]$/.test(c)).slice(0, SLOT_COUNT - 1);
+  return { ...row, slots: ["overdue", ...codes, ...Array(SLOT_COUNT - 1 - codes.length).fill(null)] };
+}
 /** The status codes a rep's slots hold ("overdue" is not a code). */
 export const slotCodes = (slots: Slot[]): string[] => slots.filter((x): x is string => !!x && x !== "overdue");
 

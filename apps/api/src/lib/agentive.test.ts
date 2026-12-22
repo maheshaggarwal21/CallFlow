@@ -29,7 +29,7 @@ test("call state from Agentive's object", () => {
   assert.equal(stateOf({ state: "member_no_answer", outcome: "member_no_answer" }), "ended");
 });
 
-import { DEFAULT_DIALER, dialerBlock } from "./agentive";
+import { DEFAULT_DIALER, dialerBlock, withLegacySlots } from "./agentive";
 test("dialerBlock: off, hours (IST) and the hourly and daily caps", () => {
   const on = { ...DEFAULT_DIALER, enabled: true, max_per_hour: 55, max_per_day: 280 };
   const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 22, h, m) - 330 * 60_000); // IST wall time on 22 Dec
@@ -43,4 +43,14 @@ test("dialerBlock: off, hours (IST) and the hourly and daily caps", () => {
   assert.equal(dialerBlock({ ...on, max_per_hour: null, max_per_day: null }, at(12), 999, 9999), null); // no limit of ours
   assert.equal(dialerBlock({ ...on, no_hours_limit: true }, at(3), 0, 0), null);   // the hours switch is off: 3 am is fine
   assert.match(dialerBlock({ ...on, no_hours_limit: true }, at(3), 55, 0) ?? "", /this hour/); // the caps still apply
+});
+
+test("withLegacySlots: a row saved with serve_codes keeps those codes (and so its exclusions); a row with slots is left alone", () => {
+  const old = withLegacySlots<{ serve_codes: string[]; slots?: unknown[] }>({ serve_codes: ["A", "G", "I"] });
+  assert.deepEqual(old.slots, ["overdue", "A", "G", "I", null, null, null, null, null, null]);
+  assert.equal(old.slots?.length, 10);
+  const keep = { slots: ["Z", null, null, null, null, null, null, null, null, null], serve_codes: ["A"] };
+  assert.equal(withLegacySlots(keep), keep);
+  assert.equal((withLegacySlots({ serve_codes: null }) as { slots?: unknown }).slots, undefined);   // null = the defaults
+  assert.equal((withLegacySlots({}) as { slots?: unknown }).slots, undefined);
 });
