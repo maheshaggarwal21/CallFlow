@@ -50,10 +50,17 @@ async function listMembers(): Promise<Member[]> {
 
 /** The Agentive member a CallFlow user is: employees.agentive_member_id, else the same email. */
 async function memberOf(employeeId: string): Promise<Member | null> {
-  const { rows: [e] } = await pool.query("SELECT email, agentive_member_id FROM employees WHERE id = $1", [employeeId]);
+  const { rows: [e] } = await pool.query("SELECT email, role, agentive_member_id FROM employees WHERE id = $1", [employeeId]);
   if (!e) return null;
   const list = await listMembers();
-  return list.find((m) => e.agentive_member_id ? m.id === e.agentive_member_id : m.email?.toLowerCase() === String(e.email ?? "").toLowerCase()) ?? null;
+  const m = list.find((x) => e.agentive_member_id ? x.id === e.agentive_member_id : x.email?.toLowerCase() === String(e.email ?? "").toLowerCase());
+  if (!m || e.agentive_member_id) return m ?? null; // a seat the Super Admin saved on the user is trusted
+  // an email-only match must not let a lower rank call as a higher rank's seat (an Admin editing a User's email to the owner's seat email)
+  const { rows: higher } = await pool.query(
+    `SELECT 1 FROM employees WHERE id <> $1 AND status = 'active' AND (agentive_member_id = $2 OR (agentive_member_id IS NULL AND lower(email) = lower($3)))
+       AND CASE role WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 ELSE 1 END > CASE $4::text WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 ELSE 1 END LIMIT 1`,
+    [employeeId, m.id, m.email ?? "", e.role]);
+  return higher.length ? null : m;
 }
 
 // ── Linking a CallFlow user to an Agentive seat (Users form, Super Admin; client, 22 Dec 2026) ──
