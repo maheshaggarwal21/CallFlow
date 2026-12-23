@@ -379,7 +379,7 @@ Example: `03--B-09465658112---20250524112115-Unknown.wav` → line `03`, outboun
   - **`employee`** — scoped to their own calls (queries filter `calls.employee_id = req.user.sub`).
 - **Guards:** `requireAuth` protects all data routes; `requireOwner` gates owner-only routes. Role scoping is otherwise applied inline in queries.
 - **Web edge middleware** (`apps/web/middleware.ts`) decodes the JWT at the edge and redirects: unauthenticated users to `/login`, and employees away from owner-only paths (an employee hitting `/dashboard/employees` is redirected to their own `/dashboard/employees/<id>`).
-- **Rate limiting:** global limiter of 200 req/min per IP; login limited to 20 attempts / 15 min. `trust proxy` is enabled for correct keying behind nginx.
+- **Rate limiting:** global limiter of 1000 req/min per IP (an office shares one); login limited to 20 attempts / 15 min. `trust proxy` is enabled for correct keying behind nginx.
 
 ---
 

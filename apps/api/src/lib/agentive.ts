@@ -34,14 +34,13 @@ export type DialerSettings = {
   no_hours_limit: boolean;                    // true = the hours above are ignored (calls at any time)
   max_per_hour: number | null; max_per_day: number | null; // per rep; null = no limit of ours (Agentive's own member_limit still answers if it applies)
   min_gap_min: number;                        // the same number is not served again within this many minutes
-  pool: "shared" | "mine" | "old";            // shared = unassigned leads + the rep's own; mine = only the rep's own; old = the leads that arrived in the old_days days before old_since, whoever owns them
-  old_days: number | null;                    // for pool "old": how many days back the window reaches
-  old_since: string | null;                   // for pool "old": the day the owner set it (ISO time). The window is old_since - old_days .. old_since; leads that arrive later are not in it
+  pool: "shared" | "mine";                    // shared = unassigned leads + the rep's own; mine = only the rep's own
+  old_from: string | null; old_to: string | null; // "Old leads" (YYYY-MM-DD, IST, both days included): leads that arrived in this range are ALSO served, whoever owns them; null = off
   slots: Slot[];                              // SLOT_COUNT entries: which status goes in which position. The position is the calling order; a status in no slot is never called.
 };
 export const DEFAULT_DIALER: DialerSettings = {
   enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", no_hours_limit: false, max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", old_days: null, old_since: null,
+  min_gap_min: 30, pool: "shared", old_from: null, old_to: null,
   slots: ["overdue", "G", "D", "E", "Z", "A", null, null, null, null],
 };
 /** A row saved before the ten slots existed carried `serve_codes`: keep which codes it allowed, so an earlier exclusion is not lost. */

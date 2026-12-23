@@ -17,9 +17,10 @@ export type CallSnap = {
   muted: boolean; busy: boolean; volume: number;
   barLead: string | null; // the lead whose form is open with a call bar (the floating call box stays away then)
   inbound: InboundSnap | null;
+  queued: CallLead | null; // pressed while the last call was still closing: called by itself once the line is free
   startedAt: number;      // when the rep last started an outgoing call (the panel's own ring for it must not look like an incoming call)
 };
-const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null, inbound: null, startedAt: 0 };
+const initial: CallSnap = { panel: "unknown", lead: null, call: null, live: false, ended: false, error: "", text: "", muted: false, busy: false, volume: 2.5, barLead: null, inbound: null, queued: null, startedAt: 0 };
 
 let snap = initial;
 const subs = new Set<() => void>();
@@ -36,7 +37,7 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 /** The engine's actions, filled in by CallDock on every render. */
 export const callActions = {
   start: (_l: CallLead) => {}, hangup: () => {}, hold: () => {}, answer: () => {}, mute: () => {},
-  volume: (_v: number) => {}, togglePanel: () => {}, close: () => {},
+  volume: (_v: number) => {}, togglePanel: () => {}, close: () => {}, unqueue: () => {},
   /** send a command to the Agentive panel through the extension */
   tell: (_m: Record<string, unknown>) => {},
 };

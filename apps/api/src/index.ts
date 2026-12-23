@@ -81,8 +81,8 @@ app.use(cookieParser());
 app.use(
   rateLimit({
     windowMs: 60 * 1000,
-    // 200 a minute per address in production; a local test run may raise it (API_RATE_MAX), never in production
-    max: process.env.NODE_ENV !== "production" && Number(process.env.API_RATE_MAX) > 0 ? Number(process.env.API_RATE_MAX) : 200,
+    // 1000 a minute per address in production (all reps of an office share one address; 200 was hit on 23 Dec 2026 and blocked calls); a local test run may raise it (API_RATE_MAX), never in production
+    max: process.env.NODE_ENV !== "production" && Number(process.env.API_RATE_MAX) > 0 ? Number(process.env.API_RATE_MAX) : 1000,
     standardHeaders: true,
     legacyHeaders: false,
   })

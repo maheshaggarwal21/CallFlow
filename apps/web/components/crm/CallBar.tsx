@@ -21,7 +21,7 @@ export default function CallBar({ lead }: { lead: { id: string; name: string | n
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (inb?.state !== "talking") return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [inb?.state]);
   const mine = c.lead?.id === lead.id && !!c.call || (c.lead?.id === lead.id && !!c.error);
-  const other = !!c.lead && c.lead.id !== lead.id && c.live;
+  const other = !!c.lead && c.lead.id !== lead.id && c.live && c.call?.state !== "hanging_up";   // a closing call does not block the next one
   const ringing = mine && c.call?.state === "member_ringing";
   const connected = mine && c.live && !ringing && c.call?.state !== "hanging_up";
   const talking = mine && (c.call?.state === "in_progress" || c.call?.state === "held");
@@ -33,7 +33,10 @@ export default function CallBar({ lead }: { lead: { id: string; name: string | n
 
   return (
     <div role="group" aria-label="Call controls" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", background: R.card, border: `1px solid ${R.line}`, borderRadius: 12, padding: "8px 12px" }}>
-      {inb && !(mine && c.live) ? <>
+      {c.queued?.id === lead.id ? <>
+        <span role="status" style={{ fontSize: 14, fontWeight: 700, color: R.good }}>Closing the last call… calling {lead.name || "this lead"} next</span>
+        <button type="button" style={btn(R.bad)} onClick={() => callActions.unqueue()}>Cancel</button>
+      </> : inb && !(mine && c.live) ? <>
         <span aria-live="polite" style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 700, minWidth: 150,
           color: inb.state === "talking" ? R.good : inb.state === "ringing" ? R.out : R.ink }}>
           <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", background: inb.state === "talking" ? R.good : inb.state === "ringing" ? R.out : R.mute }} />

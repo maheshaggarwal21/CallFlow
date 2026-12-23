@@ -74,30 +74,24 @@ test("dialer: each lead takes the first slot it fits; overdue slot, status slots
   assert.deepEqual(await sequence({ slots: ["I", "Z", null, null, null, null, null, null, null, null] }), [closedI, fresh]);
 });
 
-test("dialer: pool 'old' serves the leads that arrived in the N days before the day it was set, from any owner", async () => {
+test("dialer: Old leads adds the leads that arrived between two IST days, from any owner, to the rep's usual leads", async () => {
   await pool.query("UPDATE leads SET status = 'dropped' WHERE source = 'dialer-test'");
-  // set 400 days ago, looking back 5 days: the window is 405 to 400 days ago
-  const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
-  const inWindowOfB = await lead("6000000011", "new", { assigned: b, created: "NOW() - interval '402 days'" });
-  const beforeWindow = await lead("6000000012", "new", { assigned: b, created: "NOW() - interval '410 days'" });
-  const afterSet = await lead("6000000013", "new", { assigned: a, created: "NOW() - interval '395 days'" });   // arrived after it was set: not in it
-  const ownRecent = await lead("6000000014", "new", { assigned: a });                                          // a's own, new: not in it
+  const own = await lead("6000000010", "new", { assigned: a });
+  // 1 to 3 March 2020, both days included, on the Indian clock (18:30 UTC is midnight in India)
+  const firstMinute = await lead("6000000011", "new", { assigned: b, created: "'2020-02-29T18:30:00Z'" });
+  const lastMinute = await lead("6000000012", "new", { assigned: b, created: "'2020-03-03T18:29:00Z'" });
+  await lead("6000000013", "new", { assigned: b, created: "'2020-02-29T18:29:00Z'" });    // a minute too early
+  await lead("6000000014", "new", { assigned: b, created: "'2020-03-03T18:30:00Z'" });    // a minute too late
   const z = ["Z", null, null, null, null, null, null, null, null, null];
-  const pick = async (cfg: object, who = a) => {
-    await setDialer({ slots: z, pool: "old", old_days: 5, old_since: since, ...cfg });
+  const all = async (cfg: object) => {
+    await setDialer({ slots: z, pool: "mine", ...cfg });
     await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE source = 'dialer-test'");
-    return (await nextLead({ sub: who }, [])).lead?.id;
+    const got: string[] = [];
+    for (let i = 0; i < 6; i++) { const r = await nextLead({ sub: a }, got); if (!r.lead) break; got.push(r.lead.id); }
+    return got;
   };
-  assert.equal(await pick({}), inWindowOfB);                    // b's lead, offered to a
-  assert.equal(await pick({}, b), inWindowOfB);                 // and to b: first come
-  assert.equal(await pick({ old_days: 12 }), inWindowOfB);      // a wider window still has it; the 410-day-old one is 10 days before the window's far edge
-  assert.ok([inWindowOfB, beforeWindow].includes((await pick({ old_days: 12 })) as string));
-  assert.notEqual(await pick({ old_days: 5 }), afterSet);
-  assert.notEqual(await pick({ old_days: 5 }), ownRecent);
-  assert.notEqual(await pick({ old_days: 5 }), beforeWindow);
-  await setDialer({ slots: z, pool: "mine" });
-  await pool.query("UPDATE leads SET locked_by = NULL, locked_until = NULL WHERE source = 'dialer-test'");
-  assert.equal((await nextLead({ sub: a }, [])).lead?.id, ownRecent);                                         // pool "mine" still works
+  assert.deepEqual(await all({ old_from: "2020-03-01", old_to: "2020-03-03" }), [own, lastMinute, firstMinute]);
+  assert.deepEqual(await all({}), [own]);                                                  // off: only the usual leads
 });
 
 test("dialer: a rep's own settings beat the everyone settings; reset returns to everyone", async () => {

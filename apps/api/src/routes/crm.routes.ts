@@ -314,10 +314,10 @@ const slotSchema = z.union([z.string().regex(CODE_RE, "Code must be one capital 
 const dialerSchema = z.object({
   enabled: z.boolean(), auto_advance: z.boolean(), countdown_sec: z.number().int().min(3).max(30), start: hhmm, end: hhmm, no_hours_limit: z.boolean(),
   max_per_hour: z.number().int().min(1).nullable(), max_per_day: z.number().int().min(1).nullable(), min_gap_min: z.number().int().min(0).max(1440),
-  pool: z.enum(["shared", "mine", "old"]), old_days: z.number().int().min(1).max(3650).nullable(), old_since: z.string().datetime().nullable(),
+  pool: z.enum(["shared", "mine"]), old_from: z.string().date().nullable().default(null), old_to: z.string().date().nullable().default(null),
   slots: z.array(slotSchema).length(SLOT_COUNT).refine((a) => { const k = a.filter(Boolean); return new Set(k).size === k.length; }, "A status can sit in only one slot"),
 }).refine((v) => v.no_hours_limit || v.start < v.end, "Dialer hours must start before they end")
-  .refine((v) => v.pool !== "old" || (v.old_days !== null && v.old_since !== null), "Old leads needs a number of days");
+  .refine((v) => (v.old_from === null) === (v.old_to === null) && (v.old_from ?? "") <= (v.old_to ?? ""), "Old leads needs a start date and an end date");
 const DIALER_USER_KEY = /^dialer_user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VALUE_SCHEMAS: Record<string, ZodTypeAny> = {
   // the Agentive progressive dialer (client, 22 Dec 2026); the per-rep caps are optional (null = none)
@@ -349,6 +349,14 @@ router.patch("/user-colors", settingsAccess, async (req, res) => {
 router.get("/settings/dialer-users", settingsAccess, async (_req, res) => {
   const { rows } = await pool.query("SELECT id, name, role FROM employees WHERE status = 'active' AND NOT is_system ORDER BY name");
   return res.json({ users: rows });
+});
+// How many leads arrived between two days (IST, both included), per status code, for the Old leads calendar. A new lead counts as Z.
+router.get("/settings/old-leads", settingsAccess, async (req, res) => {
+  const q = parse(z.object({ from: z.string().date(), to: z.string().date() }), req.query);
+  const { rows } = await pool.query(
+    `SELECT CASE WHEN status = 'new' THEN 'Z' WHEN status = 'dropped' OR current_code = 'Z' THEN '-' ELSE COALESCE(current_code, '-') END AS code, count(*)::int AS n
+     FROM leads WHERE created_at >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata' AND created_at < ($2::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' GROUP BY 1`, [q.from, q.to]);
+  return res.json({ total: rows.reduce((t, r) => t + r.n, 0), by_code: Object.fromEntries(rows.map((r) => [r.code, r.n])) });
 });
 router.delete("/settings/values/:key", settingsAccess, async (req, res) => {
   if (!DIALER_USER_KEY.test(req.params.key)) throw new CrmError(404, "Unknown setting");

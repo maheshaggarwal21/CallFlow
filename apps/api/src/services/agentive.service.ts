@@ -144,7 +144,7 @@ export async function ready(employeeId: string, fresh = false) {
 // ── Start a call ──
 const START_ERRORS: Record<string, string> = {
   member_unavailable: "Open the Agentive panel and set yourself Available.",
-  member_on_call: "You're already on a call.",
+  member_on_call: "Your Agentive line is busy with another call (an incoming one, or one from the panel). Finish it, then call again.",
   member_cooldown: "Paused after missed rings. Try again in a little while.",
   member_limit: "Your call limit for now is reached (60 an hour, 300 a day).",
   number_flood: "This number was called too recently. Try later.",
@@ -363,8 +363,7 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
               OR (l.status = 'retry' AND (l.next_followup_at IS NULL OR l.next_followup_at <= NOW())))
          AND (($3 = 'shared' AND (l.assigned_to IS NULL OR l.assigned_to = $1))
               OR ($3 = 'mine' AND l.assigned_to = $1)
-              OR ($3 = 'old' AND $6::int IS NOT NULL AND $7::timestamptz IS NOT NULL
-                  AND l.created_at BETWEEN $7::timestamptz - make_interval(days => $6::int) AND $7::timestamptz))
+              OR (l.created_at >= $6::date::timestamp AT TIME ZONE 'Asia/Kolkata' AND l.created_at < ($7::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'))
          AND (l.locked_by IS NULL OR l.locked_by = $1 OR l.locked_until < NOW())
          AND l.phone10 ~ '^[6-9][0-9]{9}$'
          AND (l.ai_status IS NULL OR l.ai_status <> 'queued')
@@ -376,7 +375,7 @@ export async function nextLead(user: { sub: string }, skip: string[]) {
        SELECT c.*, LEAST(array_position($2::text[], c.eff), CASE WHEN c.late THEN array_position($2::text[], 'overdue') END) AS rank FROM c
      ) SELECT id, name, phone10, status FROM r WHERE rank IS NOT NULL
        ORDER BY rank, CASE WHEN status = 'new' THEN NULL ELSE next_followup_at END NULLS LAST, created_at DESC LIMIT 50`,
-    [user.sub, s.slots, s.pool, skip, s.min_gap_min, s.old_days, s.old_since]);
+    [user.sub, s.slots, s.pool, skip, s.min_gap_min, s.old_from, s.old_to]);
   // two reps finishing together: claimLock is one atomic UPDATE, so the loser simply takes the next lead
   for (const l of rows) if ((await claimLock(l.id, user.sub)).mine) return { lead: l as { id: string; name: string | null; phone10: string; status: string }, used };
   return { lead: null, used };

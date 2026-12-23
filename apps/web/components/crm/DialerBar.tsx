@@ -12,6 +12,7 @@ import { api, fetcher } from "@/lib/api";
 import { R } from "@/components/report/kit";
 import { groupPhone } from "@/lib/crm";
 import { AGENTIVE_ENABLED, callLead } from "./CallDock";
+import { callActions } from "@/lib/callStore";
 import { Btn } from "./kit";
 
 type Lead = { id: string; name: string | null; phone10: string };
@@ -59,7 +60,7 @@ export default function DialerBar() {
   }, [next]);
 
   const press = async () => { setRunning(true); setHeld(false); const l = await next(); if (l) go(l); };   // Start / Next lead: a deliberate click
-  const stop = () => { release(live.current.lead); setRunning(false); setHeld(false); setLead(null); setLeft(null); needNext.current = false; };
+  const stop = () => { callActions.unqueue(); release(live.current.lead); setRunning(false); setHeld(false); setLead(null); setLeft(null); needNext.current = false; };
   const hold = () => { release(live.current.lead); setLead(null); setLeft(null); setHeld(true); needNext.current = true; };   // fill the form first
   const skip = async () => {
     const l = live.current.lead; if (!l) return;

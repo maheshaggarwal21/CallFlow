@@ -62,8 +62,15 @@ export default function CallDock() {
 
   const tellPanel = (msg: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ source: "callflow", ...msg }, PANEL);
 
+  // Agentive keeps the rep's line for ~5 s after a call ends (member_on_call). A Call pressed in that gap waits here, then goes out by itself.
+  const [queued, setQueued] = useState<Lead | null>(null);
+  const openForm = useCallback((id: string) => {
+    if (pathname === "/dashboard/crm") window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: id })); else router.push(`/dashboard/crm?lead=${id}`);
+  }, [pathname, router]);
+
   const starting = useRef(false);
   const start = useCallback(async (l: Lead) => {
+    if (call?.state === "hanging_up") { setQueued(l); openForm(l.id); return; }
     // a second click while a call starts or runs must not touch that call (double-clicks on 📞)
     if (starting.current || (call && call.state !== "ended" && call.state !== "failed_to_start")) return;
     starting.current = true;
@@ -72,7 +79,7 @@ export default function CallDock() {
     panelEndedAt.current = 0;
     setCallSnap({ startedAt: Date.now() });
     // the lead form opens in front as the call starts, like pressing Call on the row (client, 22 Dec 2026)
-    if (pathname === "/dashboard/crm") window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: l.id })); else router.push(`/dashboard/crm?lead=${l.id}`);
+    openForm(l.id);
     try {
       const r = await api.post<{ call_id: string; state: string }>("/crm/calls", { lead_id: l.id });
       setCall({ id: r.call_id, lead_id: l.id, state: r.state, outcome: null, duration_sec: null, created_at: new Date().toISOString() });
@@ -82,7 +89,12 @@ export default function CallDock() {
     } finally {
       starting.current = false;
     }
-  }, [call, pathname, router]);
+  }, [call, openForm]);
+  useEffect(() => {
+    if (!queued || call?.state === "hanging_up") return;
+    setQueued(null);
+    if (!call || call.state === "ended") start(queued);   // otherwise the call turned out to be still on: never dial over it
+  }, [queued, call, start]);
 
   useEffect(() => {
     const on = (e: Event) => start((e as CustomEvent<Lead>).detail);
@@ -109,6 +121,7 @@ export default function CallDock() {
 
   // poll our server while the call is live (it reads Agentive when no webhook came)
   const live = !!call && call.state !== "ended" && call.state !== "failed_to_start";
+  const closing = call?.state === "hanging_up";
   useEffect(() => {
     if (!live || !call) return;
     const t = setInterval(async () => {
@@ -122,10 +135,10 @@ export default function CallDock() {
         setCall((hungUp.current || panelOver) && c.state !== "ended" ? { ...c, state: "hanging_up" } : c);
       } catch { /* next tick */ }
       setNow(Date.now());
-    }, 2000);
+    }, closing ? 1000 : 2000);   // the rep is waiting for the line: look more often
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(t); clearInterval(tick); };
-  }, [live, call?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, closing, call?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the lead form was saved for this lead: the finished-call box has done its job. Closed without saving, it stays (with its cross).
   const shown = useRef<{ id: string | null; ended: boolean }>({ id: null, ended: false });
@@ -178,9 +191,10 @@ export default function CallDock() {
   callActions.start = start; callActions.hangup = () => act("hangup"); callActions.hold = () => act(call?.state === "held" ? "unhold" : "hold");
   callActions.answer = () => tellPanel({ kind: "answer" }); callActions.mute = () => tellPanel({ kind: "mute" }); callActions.volume = changeVolume;
   callActions.tell = tellPanel; callActions.togglePanel = () => setShowPanel((v) => !v); callActions.close = () => { setLead(null); setCall(null); setError(""); };
+  callActions.unqueue = () => setQueued(null);
   useEffect(() => {
-    setCallSnap({ panel, lead, call, live, ended, error, text: status, muted, busy, volume });
-  }, [panel, lead, call, live, ended, error, status, muted, busy, volume]);
+    setCallSnap({ queued, panel, lead, call, live, ended, error, text: status, muted, busy, volume });
+  }, [queued, panel, lead, call, live, ended, error, status, muted, busy, volume]);
 
   if (!AGENTIVE_ENABLED) return null;
   const showBox = !!lead && barLead !== lead.id;

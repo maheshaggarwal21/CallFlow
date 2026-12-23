@@ -2,24 +2,25 @@
 
 // The Agentive dialer settings (Codes tab). One set for "Everyone" and, if the owner wants, one set per rep that wins over it
 // (client, 23 Dec 2026). The 10 slots merge "which statuses" and "in what order": slot 1 is called first. A lead takes the first
-// slot it fits. "Overdue" = a callback more than 15 minutes late (the Leads page's Overdue). "Old leads" = the leads that arrived in
-// the N days before the day it was set (23 Dec, 30 days = 23 Nov to 23 Dec), whoever owns them; later leads are not in it.
+// slot it fits. "Overdue" = a callback more than 15 minutes late (the Leads page's Overdue). "Old leads" = leads that arrived between
+// two days picked on a calendar; the rep gets them as well as their usual leads, whoever owns them.
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { R } from "@/components/report/kit";
 import { api, fetcher } from "@/lib/api";
+import DateRangeCalendar, { type DateRange } from "./DateRangeCalendar";
 import { Btn, CodeChip, Modal, Switch, inputStyle, tdStyle } from "./kit";
 
 type Slot = string | null;
 type Cfg = {
   enabled: boolean; auto_advance: boolean; countdown_sec: number; start: string; end: string; no_hours_limit: boolean;
   max_per_hour: number | null; max_per_day: number | null; min_gap_min: number;
-  pool: "shared" | "mine" | "old"; old_days: number | null; old_since: string | null; slots: Slot[];
+  pool: "shared" | "mine"; old_from: string | null; old_to: string | null; slots: Slot[];
 };
 const SLOT_COUNT = 10;
 const DEFAULT: Cfg = {
   enabled: false, auto_advance: false, countdown_sec: 10, start: "09:00", end: "21:00", no_hours_limit: false, max_per_hour: null, max_per_day: null,
-  min_gap_min: 30, pool: "shared", old_days: null, old_since: null, slots: ["overdue", "G", "D", "E", "Z", "A", null, null, null, null],
+  min_gap_min: 30, pool: "shared", old_from: null, old_to: null, slots: ["overdue", "G", "D", "E", "Z", "A", null, null, null, null],
 };
 const EVERYONE = "all";
 const keyOf = (target: string) => (target === EVERYONE ? "dialer" : `dialer_user:${target}`);
@@ -52,8 +53,8 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [copyFrom, setCopyFrom] = useState("");   // who the form was last filled from ("Copy settings from"), shown in its box
-  const [oldBox, setOldBox] = useState(false);          // the "Old leads" side dialog
-  const [oldDraft, setOldDraft] = useState<number | null>(30);
+  const [range, setRange] = useState<DateRange | null>(null);   // the "Old leads" calendar; null = closed
+  const { data: found, error: countErr } = useSWR<{ total: number; by_code: Record<string, number> }>(range?.to ? `/crm/settings/old-leads?from=${range.from}&to=${range.to}` : null, fetcher);
   const set = (p: Partial<Cfg>) => setV({ ...v, ...p });
 
   // switching to another rep (or after a save) loads that target's settings
@@ -61,9 +62,9 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   const own = target !== EVERYONE && !!stored(target);
   const name = target === EVERYONE ? "Everyone" : people?.users.find((u) => u.id === target)?.name ?? "this rep";
 
-  const save = async () => {
+  const save = async (cfg: Cfg = v) => {
     setMsg(""); setBusy(true);
-    try { await api.patch(`/crm/settings/values/${keyOf(target)}`, v); setMsg("Saved"); onSaved(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+    try { await api.patch(`/crm/settings/values/${keyOf(target)}`, cfg); setV(cfg); setMsg("Saved"); onSaved(); return true; } catch (e) { setMsg((e as Error).message); return false; } finally { setBusy(false); }
   };
   const reset = async () => {
     setMsg(""); setBusy(true);
@@ -83,12 +84,11 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   const num = (value: number | null, onChange: (n: number | null) => void, label: string, min: number, max: number, blank = false) =>
     <NumInput value={value} onChange={onChange} label={label} min={min} max={max} blank={blank} />;
 
-  const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "?");
-  const poolText = `Old leads · ${v.old_days ?? "?"} days back from ${day(v.old_since)}, any owner`;
-  const pickPool = (x: Cfg["pool"]) => {
-    if (x === "old") { setOldDraft(v.old_days ?? 30); setOldBox(true); return; }   // the number is asked in a side dialog
-    set({ pool: x });
-  };
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+  const oldOn = !!v.old_from && !!v.old_to;
+  const openCalendar = () => { setMsg(""); setRange({ from: v.old_from ?? "", to: v.old_to ?? "" }); };
+  const callable = found ? Object.entries(found.by_code).reduce((n, [c, k]) => n + (v.slots.includes(c) ? k : 0), 0) : 0;
 
   return (
     <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
@@ -130,14 +130,15 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
         {row("Calls per rep", line(num(v.max_per_hour, (n) => set({ max_per_hour: n }), "Calls per hour", 1, 1000, true), <span key="h">an hour,</span>,
           num(v.max_per_day, (n) => set({ max_per_day: n }), "Calls per day", 1, 5000, true), <span key="d">a day</span>),
           "Our own cap per rep. Leave empty for none: the half-yearly plan has no daily allowance")}
-        {row("Which leads", line(
-          <select key="p" aria-label="Lead pool" value={v.pool} onChange={(e) => pickPool(e.target.value as Cfg["pool"])} style={{ ...inputStyle, maxWidth: 320 }}>
-            <option value="shared">Unassigned leads and the rep&apos;s own</option>
-            <option value="mine">Only the rep&apos;s own leads</option>
-            <option value="old">Old leads (any owner)…</option></select>,
-          v.pool === "old" && <span key="o" style={{ fontWeight: 400 }}>{poolText} <button type="button" onClick={() => { setOldDraft(v.old_days ?? 30); setOldBox(true); }}
-            style={{ border: 0, background: "none", color: R.out, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Change</button></span>),
-          v.pool === "old" ? "The leads that arrived in those days, whoever owns them. Leads that arrive after the day it was set are not in it" : undefined)}
+        {row("Which leads", <select aria-label="Lead pool" value={v.pool} onChange={(e) => set({ pool: e.target.value as Cfg["pool"] })} style={{ ...inputStyle, maxWidth: 320 }}>
+          <option value="shared">Unassigned leads and the rep&apos;s own</option>
+          <option value="mine">Only the rep&apos;s own leads</option></select>)}
+        {row("Old leads", line(
+          <Switch key="s" on={oldOn} onChange={(x) => (x ? openCalendar() : save({ ...v, old_from: null, old_to: null }))} label="Old leads" disabled={busy} />,
+          oldOn ? <span key="t">{day(v.old_from!)} to {day(v.old_to!)}, any owner{" "}
+            <button type="button" onClick={openCalendar} style={{ border: 0, background: "none", color: R.out, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Change dates</button></span>
+            : <span key="t">Off</span>),
+          "Also call the leads that arrived between two dates, whoever they are assigned to")}
         {row("Calling order", <div style={{ display: "grid", gap: 8 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px 12px" }}>{Array.from({ length: SLOT_COUNT }, (_, i) => {
             const cur = v.slots[i] ?? "";
@@ -158,23 +159,26 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
       </tbody></table>
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
-        <Btn onClick={save} disabled={busy}>{busy ? "Saving…" : target === EVERYONE ? "Save dialer settings" : `Save for ${name}`}</Btn>
+        <Btn onClick={() => save()} disabled={busy}>{busy ? "Saving…" : target === EVERYONE ? "Save dialer settings" : `Save for ${name}`}</Btn>
         {own && <Btn kind="ghost" onClick={reset} disabled={busy} title="Remove this rep's own settings: they use the Everyone settings again">Reset to Everyone</Btn>}
         {msg && <span role="status" style={{ fontSize: 13, color: /^(Saved|Back)/.test(msg) ? R.good : R.bad }}>{msg}</span>}
       </div>
 
-      {/* "Old leads" asks for its number of days in a small dialog */}
-      <Modal open={oldBox} onClose={() => setOldBox(false)} label="Old leads" width={380} z={400}>
-        <div style={{ display: "grid", gap: 12 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>Old leads</h3>
-          <p style={{ margin: 0, fontSize: 13, color: R.mute }}>Give this rep every lead that arrived in the last days below, counted back from today ({day(new Date().toISOString())}), whoever it is assigned to. Leads that arrive after today are not in it.</p>
-          <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 600 }}>Leads from the last
-            <NumInput value={oldDraft} onChange={setOldDraft} label="Days back" min={1} max={3650} width={90} /> days</label>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <Btn kind="ghost" onClick={() => setOldBox(false)}>Cancel</Btn>
-            <Btn onClick={() => { if (oldDraft) { set({ pool: "old", old_days: oldDraft, old_since: new Date().toISOString() }); setOldBox(false); } }} disabled={!oldDraft}>Use old leads</Btn>
+      <Modal open={!!range} onClose={() => setRange(null)} label="Old leads" width={380} z={400}>
+        {range && <div style={{ display: "grid", gap: 12 }}>
+          <div aria-live="polite">
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: R.mute, textTransform: "uppercase", letterSpacing: ".06em" }}>Old leads</div>
+            <div style={{ fontSize: 24, fontWeight: 800 }}>{!range.to ? "—" : countErr ? "Couldn't count" : found ? `${found.total.toLocaleString("en-IN")} lead${found.total === 1 ? "" : "s"}` : "Counting…"}</div>
+            <div style={{ fontSize: 13, color: R.mute }}>{!range.from ? "Click the start date" : !range.to ? `From ${day(range.from)}. Now click the end date` : `${day(range.from)} to ${day(range.to)}`}</div>
+            {range.to && found && <div style={{ fontSize: 13, color: R.mute }}>{callable.toLocaleString("en-IN")} have a status in this calling order; the rest are not called</div>}
           </div>
-        </div>
+          <DateRangeCalendar value={range} onChange={setRange} max={today} />
+          {msg && msg !== "Saved" && <span role="alert" style={{ fontSize: 13, color: R.bad }}>{msg}</span>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn kind="ghost" onClick={() => setRange(null)}>Cancel</Btn>
+            <Btn style={{ flex: 1 }} disabled={!range.to || busy} onClick={async () => { if (await save({ ...v, old_from: range.from, old_to: range.to })) setRange(null); }}>{busy ? "Saving…" : `Save for ${name}`}</Btn>
+          </div>
+        </div>}
       </Modal>
     </section>
   );
