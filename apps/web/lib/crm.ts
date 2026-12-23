@@ -31,7 +31,6 @@ export const codeList = (codes?: Record<Code, CodeSetting>): CodeMeta[] =>
     const s = codes![code];
     return { ...s, code, kind: s.role, rule: ruleText(s) };
   });
-export const MIN_NOTE = 15;
 /** Same window as the server: a follow-up is "due" 15 min either side of its time. */
 export const DUE_WINDOW_MS = 15 * 60_000;
 

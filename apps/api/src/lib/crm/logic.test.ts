@@ -58,7 +58,7 @@ test("D/E/F validation", () => {
   const later = "2026-11-06T18:30:00+05:30";
   const note = "Asked to call back at 6:30 PM";
   assert.equal(validateOutcome(base({ code: "D", note, callback_at: later }), now), null);  // reason is optional now
-  assert.match(validateOutcome(base({ code: "D", reason: "Busy", note: "too short", callback_at: later }), now)!, /15 characters/);
+  assert.equal(validateOutcome(base({ code: "D", reason: "Busy", note: "too short", callback_at: later }), now), null);   // a short note is fine now
   assert.match(validateOutcome(base({ code: "E", reason: "Salary", note }), now)!, /callback/);
   assert.match(validateOutcome(base({ code: "D", reason: "Busy", note, callback_at: "2026-11-06T10:00:00Z" }), now)!, /past/);
   assert.equal(validateOutcome(base({ code: "D", reason: "Busy", note, callback_at: later }), now), null);
@@ -116,7 +116,7 @@ test("a status picked in the Leads table (quick) needs no note and no date (clie
   assert.equal(d.status, "callback");
   assert.equal(d.next_followup_at, null);   // rests in All leads until a date is set in the row
   assert.equal(bucketOf({ status: d.status, next_followup_at: null, created_at: now }, now), "later");
-  // the lead form (no quick) still asks for both
-  assert.match(validateOutcome(outcomeSchema.parse({ version: 1, code: "D" }), now)!, /15 characters/);
+  // the lead form (no quick) still asks for the callback date, but no note any more (client, 23 Dec 2026)
+  assert.match(validateOutcome(outcomeSchema.parse({ version: 1, code: "D" }), now)!, /callback date/);
   assert.match(validateOutcome(outcomeSchema.parse({ version: 1, code: "D", note: "called, will think about it" }), now)!, /callback/);
 });

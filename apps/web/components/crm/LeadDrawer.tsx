@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import useSWR from "swr";
 import { R } from "@/components/report/kit";
 import { API_BASE, api, fetcher } from "@/lib/api";
-import { aiHolding, amountInput, leadAmount, MIN_NOTE, fillTemplate, groupPhone, openWati, type Code, type CodeMeta, type CrmConfig, type LeadDetail, type WatiTemplates } from "@/lib/crm";
+import { aiHolding, amountInput, leadAmount, fillTemplate, groupPhone, openWati, type Code, type CodeMeta, type CrmConfig, type LeadDetail, type WatiTemplates } from "@/lib/crm";
 import { useCrmCodes } from "@/hooks/useCrmCodes";
 import { useAuth } from "@/hooks/useAuth";
 import { useCrmMe } from "@/hooks/useCrmMe";
@@ -475,7 +475,6 @@ function LeadForm({ d, cfg, presetCode, readOnly, onSaved, onReload }: {
   const { meta } = useCrmCodes();
   const kind = meta(code)?.kind;
   const talked = kind === "callback" || kind === "paid" || kind === "closed";
-  const needsNote = kind === "callback" || kind === "paid";
   const noFollowUp = kind === "paid" || kind === "closed";
   const drops = kind === "retry" && dropsLead(l.attempts, cfg.retry_rules);
   const dateOff = noFollowUp || drops;
@@ -495,7 +494,6 @@ function LeadForm({ d, cfg, presetCode, readOnly, onSaved, onReload }: {
     if (talked && canEdit && !guitar) return setErr("Choose Guitar: Yes or No");
     if (canEdit && detDirty) return setErr("Save the changed details first (Save details, above)");
     if (kind === "callback" && (!date || !time)) return setErr("Set the next follow-up date and time");
-    if (needsNote && note.trim().length < MIN_NOTE) return setErr(`Write a note of at least ${MIN_NOTE} characters`);
     if (!repId) return setErr("Choose the representative");
     setSaving(true);
     setErr("");
@@ -613,7 +611,7 @@ function LeadForm({ d, cfg, presetCode, readOnly, onSaved, onReload }: {
           </div>
           {kind === "retry" && !drops && !(date && time) && <div style={{ fontSize: 12, color: R.mute, marginTop: -4 }}>No follow-up unless you set a date and time: without one the lead leaves Follow-ups today.</div>}
           <label>
-            <span style={{ ...labelStyle, display: "flex" }}>Notes / conversation summary{star(needsNote)}
+            <span style={{ ...labelStyle, display: "flex" }}>Notes / conversation summary
               <span style={{ marginLeft: "auto", textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>{note.length} / {NOTE_MAX}</span></span>
             <textarea value={note} maxLength={NOTE_MAX} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="What did the student say?" style={{ ...inputStyle, resize: "vertical" }} />
           </label>

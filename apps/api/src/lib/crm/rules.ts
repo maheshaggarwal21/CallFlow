@@ -28,7 +28,6 @@ export const keepsAudio = (role: Role | undefined) => role === "paid" || role ==
 
 
 export const INVALID_REASON = "Invalid number";
-export const MIN_NOTE = 15;
 
 /**
  * The lead sheet's Amount cell → ₹ (client, 17 Nov 2026: show what the sheet shows, on every lead): "Free" → 0
@@ -67,9 +66,7 @@ export function validateOutcome(o: OutcomeInput, now: Date, codes: CodeSettings 
   const role = codes[o.code]?.role ?? "unused";
   if (role === "unused") return `Code ${o.code} is not in use (CRM Settings)`;
   const needsCallback = role === "callback";
-  if (!o.quick && (needsCallback || role === "paid")) {
-    if ((o.note ?? "").length < MIN_NOTE) return `Code ${o.code} needs a note of at least ${MIN_NOTE} characters`;
-  }
+  // no note is required any more (client, 23 Dec 2026): a status can be saved without one; a callback still needs its date and time
   if (!o.quick && needsCallback && !o.callback_at) return `Code ${o.code} needs a callback date and time`;
   // Retry codes may also carry a follow-up time the rep chose instead of the automatic one
   if (o.callback_at) {
