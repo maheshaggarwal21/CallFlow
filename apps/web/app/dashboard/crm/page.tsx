@@ -362,7 +362,7 @@ function LeadsBoard() {
           </PresentOn.Provider>
         </>}
 
-      <LeadDrawer leadId={open} onClose={() => { const id = open; setOpen(null); refreshAll(); if (id) setTimeout(() => reveal(id, true), 350); }} onSaved={(m) => { setToast(m); refreshAll(); window.dispatchEvent(new Event("cf-outcome-saved")); }} isOwner={isOwner} />
+      <LeadDrawer leadId={open} onClose={() => { const id = open; setOpen(null); refreshAll(); if (id) setTimeout(() => reveal(id, true), 350); }} onSaved={(m) => { setToast(m); refreshAll(); window.dispatchEvent(new CustomEvent("cf-outcome-saved", { detail: open })); }} isOwner={isOwner} />
     </div>
   );
 }

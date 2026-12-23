@@ -3,7 +3,7 @@
 // Calls from the CRM through Agentive (client, 22 Dec 2026). Lives in the dashboard frame (Shell), so it survives page changes:
 // - the rep's Agentive panel, embedded and hidden, carries the audio (needs the "CallFlow – Agentive panel embed" Chrome extension,
 //   which lets the panel load inside CallFlow and answers our own calls at once);
-// - the call box: who is being called, the live state, Mute / Hold / Hang up, then "Save outcome" (opens the lead form).
+// - the call box: who is being called, the live state, Mute / Hold / Hang up, then "Update status" (opens the lead form; the box goes away when that lead's status is saved).
 // A lead row's 📞 button calls callLead(); the server places the call and keeps the lead locked to this rep while it lasts.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -127,6 +127,18 @@ export default function CallDock() {
     return () => { clearInterval(t); clearInterval(tick); };
   }, [live, call?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the lead form was saved for this lead: the finished-call box has done its job. Closed without saving, it stays (with its cross).
+  const shown = useRef<{ id: string | null; ended: boolean }>({ id: null, ended: false });
+  shown.current = { id: lead?.id ?? null, ended: call?.state === "ended" };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string | null>).detail;
+      if (shown.current.ended && id && id === shown.current.id) { setLead(null); setCall(null); setError(""); }
+    };
+    window.addEventListener("cf-outcome-saved", on);
+    return () => window.removeEventListener("cf-outcome-saved", on);
+  }, []);
+
   // the dialer's trigger (client, 22 Dec 2026): a call the rep talked on ended (hung up or finished); not a ring the rep never answered
   const endedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -232,7 +244,7 @@ export default function CallDock() {
                 </label>
               )}
               {ended && (
-                <button style={btn(R.out, true)} onClick={() => pathname === "/dashboard/crm" ? window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: lead.id })) : router.push(`/dashboard/crm?lead=${lead.id}`)}>Save outcome</button>
+                <button style={btn(R.out, true)} onClick={() => pathname === "/dashboard/crm" ? window.dispatchEvent(new CustomEvent("cf-open-lead", { detail: lead.id })) : router.push(`/dashboard/crm?lead=${lead.id}`)}>Update status</button>
               )}
             </div>
           </div>

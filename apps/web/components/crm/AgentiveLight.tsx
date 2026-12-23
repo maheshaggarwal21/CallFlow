@@ -16,6 +16,7 @@ type Ready = { linked: boolean; ringable: boolean; reason: string | null; code: 
 function look(panel: string, r: Ready | undefined): Look {
   if (panel === "no-extension") return { tone: "bad", text: "Agentive · Extension not running", hint: "Turn on CallFlow's Chrome extension (chrome://extensions) and reload" };
   if (!r) return { tone: "idle", text: "Agentive · Checking…", hint: "Looking at your Agentive seat" };
+  if (r.code === "feature_disabled") return { tone: "bad", text: "Agentive · Calling is off", hint: r.reason ?? "Agentive has switched off calling for the account" };
   if (!r.linked) return { tone: "bad", text: "Agentive · Not linked to you", hint: r.reason ?? "Ask the owner to link your Agentive seat" };
   if (r.ringable) return { tone: "ok", text: "Agentive · Ready to call", hint: "Signed in to the Agentive panel and Available" };
   const bad = r.code === "no_device" || r.code === "cannot_call";

@@ -49,7 +49,8 @@ async function listMembers(maxAgeMs = 20_000): Promise<Member[]> {
   if (members && Date.now() - members.at < maxAgeMs) return members.list;
   inflight ??= call("GET", "/members")
     .then((j) => { members = { at: Date.now(), list: j.data ?? j.members ?? [] }; return members.list; })
-    .catch((e) => { if (members) return members.list; throw e; })
+    // a failed read serves the previous list, but only for 2 minutes: after that the failure must show (a stale "signed in" hid that Agentive had switched calling off)
+    .catch((e) => { if (members && Date.now() - members.at < 120_000) return members.list; throw e; })
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -127,7 +128,13 @@ export const notRingableText = (reason: string | null) => (reason && NOT_RINGABL
 /** `fresh` = accept a seat list at most 4 s old instead of 20 s: the sidebar asks for it right after a call ends and while the seat is on a call.
  *  It can never force a new read more than once every 4 s for the whole server, whoever asks. */
 export async function ready(employeeId: string, fresh = false) {
-  const m = await memberOf(employeeId, fresh ? 4_000 : undefined);
+  let m: Member | null;
+  try { m = await memberOf(employeeId, fresh ? 4_000 : undefined); }
+  catch (e) {
+    // Agentive answers 403 feature_disabled when calling is switched off on the ACCOUNT (not the rep): say so
+    if (e instanceof AgentiveError && e.errorCode === "feature_disabled") return { linked: true, ringable: false, reason: "Agentive has switched off calling for the account. Tell the owner to contact Agentive.", code: "feature_disabled", mode: null };
+    throw e;
+  }
   if (!m) return { linked: false, ringable: false, reason: "Your Agentive login isn't linked to CallFlow. Ask the owner.", code: "not_linked", mode: null };
   if (!m.can_click_to_call) return { linked: true, ringable: false, reason: "Your Agentive seat can't place calls. Ask the owner.", code: "cannot_call", mode: m.calling_mode };
   // code = Agentive's not_ringable_reason (no_device = the panel isn't signed in), for the sidebar light

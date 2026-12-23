@@ -51,12 +51,13 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   const [v, setV] = useState<Cfg>(() => loadFor(EVERYONE));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [copyFrom, setCopyFrom] = useState("");   // who the form was last filled from ("Copy settings from"), shown in its box
   const [oldBox, setOldBox] = useState(false);          // the "Old leads" side dialog
   const [oldDraft, setOldDraft] = useState<number | null>(30);
   const set = (p: Partial<Cfg>) => setV({ ...v, ...p });
 
   // switching to another rep (or after a save) loads that target's settings
-  useEffect(() => { setV(loadFor(target)); setMsg(""); }, [target, values]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setV(loadFor(target)); setMsg(""); setCopyFrom(""); }, [target, values]); // eslint-disable-line react-hooks/exhaustive-deps
   const own = target !== EVERYONE && !!stored(target);
   const name = target === EVERYONE ? "Everyone" : people?.users.find((u) => u.id === target)?.name ?? "this rep";
 
@@ -70,8 +71,9 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   };
 
   const letters = useMemo(() => Object.keys(codes).sort(), [codes]);
-  const used = new Set(v.slots.filter(Boolean) as string[]);
-  const setSlot = (i: number, x: Slot) => { const s = [...v.slots]; s[i] = x; set({ slots: s }); };
+  // any status can go in any position; one that was in another position leaves it (that position becomes "not used")
+  const setSlot = (i: number, x: Slot) => { const s = v.slots.map((y, j) => (x && j !== i && y === x ? null : y)); s[i] = x; set({ slots: s }); };
+  const where = (x: string) => v.slots.indexOf(x);                       // the position a status holds now, -1 = none
   const optionLabel = (c: string) => `${c} · ${codes[c]?.label ?? c}`;
 
   const row = (k: string, val: React.ReactNode, hint?: string) => (
@@ -91,21 +93,26 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
   return (
     <section style={{ background: R.card, border: `1px solid ${R.line}`, borderRadius: 14, padding: "12px 14px" }}>
       {/* the rep picker sits beside the heading (client, 23 Dec 2026) */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", margin: "0 0 4px" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap", margin: "0 0 4px" }}>
         <h2 style={{ margin: 0, fontSize: 16 }}>📞 Agentive dialer</h2>
         <select aria-label="Settings for" value={target} onChange={(e) => setTarget(e.target.value)} style={{ ...inputStyle, maxWidth: 260, fontWeight: 700 }}>
           <option value={EVERYONE}>Everyone (default)</option>
           {(people?.users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{stored(u.id) ? " · own settings" : ""}</option>)}
         </select>
-        {target !== EVERYONE && (people?.users.length ?? 0) > 1 && <select aria-label="Copy from" value="" onChange={(e) => { if (e.target.value) setV(loadFor(e.target.value)); }} style={{ ...inputStyle, maxWidth: 220 }}>
-          <option value="">Copy settings from…</option>
-          <option value={EVERYONE}>Everyone (default)</option>
-          {(people?.users ?? []).filter((u) => u.id !== target && stored(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>}
+        {target !== EVERYONE && (people?.users.length ?? 0) > 1 && (
+          <div style={{ display: "grid", gap: 3 }}>
+            <label htmlFor="dialer-copy-from" style={{ fontSize: 11.5, fontWeight: 700, color: R.mute, textTransform: "uppercase", letterSpacing: ".06em" }}>Copy settings from</label>
+            <select id="dialer-copy-from" value={copyFrom} onChange={(e) => { setCopyFrom(e.target.value); if (e.target.value) setV(loadFor(e.target.value)); }} style={{ ...inputStyle, maxWidth: 240 }}>
+              <option value="">Choose a rep…</option>
+              <option value={EVERYONE}>Everyone (default)</option>
+              {(people?.users ?? []).filter((u) => u.id !== target && stored(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </div>)}
       </div>
       <p style={{ margin: "0 0 10px", fontSize: 12.5, color: R.mute }}>
         {target === EVERYONE
           ? "The settings every rep starts from. A rep who needs their own: pick them above, change what they need and save. Changes apply at once."
+          : copyFrom ? `Filled in from ${copyFrom === EVERYONE ? "Everyone" : people?.users.find((u) => u.id === copyFrom)?.name ?? "that rep"}. Press Save for ${name} to keep it.`
           : own ? `${name} has their own dialer settings. Changes apply at once.` : `${name} uses the Everyone settings. Saving here gives ${name} their own.`}</p>
 
       <table style={{ borderCollapse: "collapse", width: "100%", maxWidth: 780, fontSize: 13 }}><tbody>
@@ -140,8 +147,8 @@ export default function DialerSettings({ values, codes, onSaved }: { values: Rec
                 {cur && cur !== "overdue" && <CodeChip code={cur} />}
                 <select aria-label={`Position ${i + 1}`} value={cur} onChange={(e) => setSlot(i, e.target.value || null)} style={{ ...inputStyle, padding: "6px 8px", minWidth: 0, flex: 1 }}>
                   <option value="">— not used —</option>
-                  <option value="overdue" disabled={used.has("overdue") && cur !== "overdue"}>Overdue follow-ups</option>
-                  {letters.map((c) => <option key={c} value={c} disabled={used.has(c) && cur !== c}>{optionLabel(c)}</option>)}
+                  <option value="overdue">Overdue follow-ups{where("overdue") >= 0 && where("overdue") !== i ? ` (now at ${where("overdue") + 1})` : ""}</option>
+                  {letters.map((c) => <option key={c} value={c}>{optionLabel(c)}{where(c) >= 0 && where(c) !== i ? ` (now at ${where(c) + 1})` : ""}</option>)}
                 </select></span>
             </label>;
           })}</div>

@@ -85,6 +85,19 @@ export default function IncomingCall() {
   const barLead = useCallPart((s) => s.barLead);
   const muted = useCallPart((s) => s.muted);
 
+  // that lead's status was saved: a finished or missed incoming call's card has done its job (otherwise it stays, with its cross)
+  const incRef = useRef<Inc | null>(null);
+  incRef.current = inc;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string | null>).detail;
+      const c = incRef.current;
+      if (c && (c.state === "ended" || c.state === "missed") && id && c.lead?.id === id) setInc(null);
+    };
+    window.addEventListener("cf-outcome-saved", on);
+    return () => window.removeEventListener("cf-outcome-saved", on);
+  }, []);
+
   // the call is over: the sidebar light must stop saying "On a call"
   const over = inc?.state === "ended" || inc?.state === "missed";
   useEffect(() => { if (over) window.dispatchEvent(new Event("cf-agentive-refresh")); }, [over]);
@@ -131,7 +144,7 @@ export default function IncomingCall() {
             <button style={btn(R.bad, true)} onClick={() => callActions.tell({ kind: "hangup" })}>Hang up</button>
           </>}
           {inc.state === "missed" && inc.lead && <button style={btn(R.good, true)} onClick={() => { const l = inc.lead!; setInc(null); callLead(l); }}>Call back</button>}
-          {inc.lead ? <button style={btn(inc.state === "ended" ? R.out : undefined, inc.state === "ended")} onClick={() => openLead(inc.lead!.id)}>{inc.state === "ended" ? "Save outcome" : "Open lead"}</button>
+          {inc.lead ? <button style={btn(inc.state === "ended" ? R.out : undefined, inc.state === "ended")} onClick={() => openLead(inc.lead!.id)}>{inc.state === "ended" ? "Update status" : "Open lead"}</button>
             : inc.phone10 && inc.looked ? <button style={btn(R.out, true)} disabled={inc.busy} onClick={create}>{inc.busy ? "Creating…" : "Create lead & open"}</button> : null}
         </div>
       </div>
