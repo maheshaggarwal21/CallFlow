@@ -159,5 +159,5 @@ a personal phone are not recorded by KoreCall, so they don't reach Recordings or
 ## Agentive softphone (client, 24 Dec 2026)
 
 The number list on the employee login ends with **Other · Agentive softphone** (`lookup` returns `softphone_open`). It works
-like Work from home (no line, no test, no idle logout, signed in until midnight IST) but at any hour, and only for a rep who
+like Work from home (no line, no test, no idle logout, signed in for 8 hours, never past midnight IST) but at any hour, and only for a rep who
 has an Agentive seat (Users → Agentive seat, or the same email); the server refuses anyone else. It frees a line the rep still held.

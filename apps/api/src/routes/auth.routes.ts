@@ -57,8 +57,8 @@ router.post("/login", loginLimiter, async (req, res) => {
 
 /** Signs the person in: the 8 h cookie, and the user the browser keeps. */
 function issueToken(res: Response, user: { id: string; name: string; email: string; role: string; color_index: number }, jwtSecret: string, wfh = false) {
-  // wfh = signed in without a phone line (from home, or on the Agentive softphone); it lasts only until midnight IST
-  const secs = wfh ? secsToIstMidnight() : 8 * 60 * 60;
+  // wfh = signed in without a phone line (from home, or on the Agentive softphone); it lasts 8 hours like any login, and never past midnight IST
+  const secs = wfh ? Math.min(secsToIstMidnight(), 8 * 60 * 60) : 8 * 60 * 60;
   const token = jwt.sign({ sub: user.id, role: user.role, name: user.name, color_index: user.color_index, ...(wfh ? { wfh: true } : {}) }, jwtSecret, { expiresIn: secs });
   const isProd = process.env.NODE_ENV === "production";
   res.cookie("token", token, {
