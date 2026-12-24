@@ -5,6 +5,7 @@ import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import pool from "../db/pool";
 import { requireAuth } from "../middleware/auth";
+import { agentiveEnabled, ready } from "../services/agentive.service";
 import { WFH_FROM, secsToIstMidnight, wfhOpen } from "../lib/wfh";
 import { lineOptions, startTest, ConnectError, currentConnection, endMine } from "../services/lineSession.service";
 import { maskPhone } from "../lib/lineTest";
@@ -56,7 +57,7 @@ router.post("/login", loginLimiter, async (req, res) => {
 
 /** Signs the person in: the 8 h cookie, and the user the browser keeps. */
 function issueToken(res: Response, user: { id: string; name: string; email: string; role: string; color_index: number }, jwtSecret: string, wfh = false) {
-  // a home login (wfh) lasts only until midnight IST
+  // wfh = signed in without a phone line (from home, or on the Agentive softphone); it lasts only until midnight IST
   const secs = wfh ? secsToIstMidnight() : 8 * 60 * 60;
   const token = jwt.sign({ sub: user.id, role: user.role, name: user.name, color_index: user.color_index, ...(wfh ? { wfh: true } : {}) }, jwtSecret, { expiresIn: secs });
   const isProd = process.env.NODE_ENV === "production";
@@ -89,13 +90,13 @@ router.post("/employee/lookup", lookupLimiter, async (req, res) => {
   const { rows: [e] } = await findByReg(p.data.reg_no);
   if (!e) return res.status(404).json({ error: notFound, message: notFound });
   const offices = await lineOptions(false, e.id);
-  return res.json({ name: e.name, phone_masked: maskPhone(e.phone), home_office_id: e.team_id, offices, wfh_open: wfhOpen(), wfh_from: WFH_FROM });
+  return res.json({ name: e.name, phone_masked: maskPhone(e.phone), home_office_id: e.team_id, offices, wfh_open: wfhOpen(), wfh_from: WFH_FROM, softphone_open: agentiveEnabled() });
 });
 
 router.post("/employee/login", employeeLoginLimiter, async (req, res) => {
-  // Work from home (client, 1 Dec 2026) replaces the line: no test, straight to Leads
-  const p = z.object({ reg_no: regNo, password: z.string().min(1).max(72), line_id: z.string().uuid().optional(), wfh: z.literal(true).optional() })
-    .refine((b) => !!b.line_id !== !!b.wfh).safeParse(req.body);
+  // Work from home (client, 1 Dec 2026) replaces the line: no test, straight to Leads. So does the Agentive softphone (client, 24 Dec 2026), at any hour.
+  const p = z.object({ reg_no: regNo, password: z.string().min(1).max(72), line_id: z.string().uuid().optional(), wfh: z.literal(true).optional(), softphone: z.literal(true).optional() })
+    .refine((b) => [b.line_id, b.wfh, b.softphone].filter(Boolean).length === 1).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: "Fill in every step", message: "Fill in every step" });
   if (p.data.wfh && !wfhOpen()) {
     const m = `Work from home opens at ${WFH_FROM} (5:30 pm), and all day on Sunday. Until then, pick your office and calling number.`;
@@ -107,8 +108,18 @@ router.post("/employee/login", employeeLoginLimiter, async (req, res) => {
   if (!e || !(await bcrypt.compare(p.data.password, e.password_hash))) {
     return res.status(401).json({ error: "Wrong Reg No or password", message: "Wrong Reg No or password" });
   }
-  const user = issueToken(res, e, jwtSecret, !!p.data.wfh);
-  if (p.data.wfh) return res.json({ user, problem: null, wfh: true });
+  if (p.data.softphone) {
+    // only for a rep with an Agentive seat: otherwise it would just be a way around the line test. If Agentive can't be asked, let them in.
+    const linked = agentiveEnabled() && await ready(e.id).then((r) => r.linked, () => true);
+    if (!linked) {
+      const m = "You don't have an Agentive seat, so you can't use the softphone. Pick a calling number, or ask an admin.";
+      return res.status(400).json({ error: m, message: m });
+    }
+    await endMine(e.id);   // a phone line still held from an earlier login is free for someone else
+  }
+  const noLine = !!(p.data.wfh || p.data.softphone);
+  const user = issueToken(res, e, jwtSecret, noLine);
+  if (noLine) return res.json({ user, problem: null, wfh: true });
   // signed in either way; a line someone else holds is explained on the test page, where another can be picked
   let problem: { message: string; code?: unknown; holder?: unknown } | null = null;
   try { await startTest(e.id, p.data.line_id!); } catch (err) {

@@ -13,9 +13,11 @@ const taken = (l: LineOption) => !!l.holder || !!l.testing;
 
 /** The office dropdown's "Work from home" choice (employee login only, after 5:30 pm; client, 1 Dec 2026). */
 export const WFH = "wfh";
+/** The number list's last choice: calls go out through Agentive in the browser, not a phone line (employee login only; client, 24 Dec 2026). */
+export const SOFTPHONE = "softphone";
 
-export default function LinePicker({ offices, officeId, lineId, onOffice, onLine, wfh = false }: {
-  offices: OfficeOption[]; officeId: string; lineId: string; onOffice: (id: string) => void; onLine: (id: string) => void; wfh?: boolean;
+export default function LinePicker({ offices, officeId, lineId, onOffice, onLine, wfh = false, softphone = false }: {
+  offices: OfficeOption[]; officeId: string; lineId: string; onOffice: (id: string) => void; onLine: (id: string) => void; wfh?: boolean; softphone?: boolean;
 }) {
   const office = offices.find((o) => o.id === officeId);
   const lines = office?.lines ?? [];
@@ -37,9 +39,9 @@ export default function LinePicker({ offices, officeId, lineId, onOffice, onLine
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return setOpen(true);
-      setActive((i) => Math.min(lines.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1))));
+      setActive((i) => Math.min(lines.length - (softphone ? 0 : 1), Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1))));
     }
-    if ((e.key === "Enter" || e.key === " ") && open && lines[active]) { e.preventDefault(); choose(lines[active]); }
+    if ((e.key === "Enter" || e.key === " ") && open) { e.preventDefault(); if (lines[active]) choose(lines[active]); else if (softphone) { onLine(SOFTPHONE); setOpen(false); } }
   };
 
   return (
@@ -64,9 +66,9 @@ export default function LinePicker({ offices, officeId, lineId, onOffice, onLine
         <div role="combobox" tabIndex={office ? 0 : -1} aria-labelledby="cn-label" aria-expanded={open} aria-controls="cn-list" aria-disabled={!office}
           onClick={() => office && setOpen((v) => !v)} onKeyDown={key}
           style={{ ...glassField, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, cursor: office ? "pointer" : "not-allowed", opacity: office ? 1 : 0.6, minHeight: 48 }}>
-          {picked
+          {lineId === SOFTPHONE ? <span><b>Other</b> <span style={{ color: G.muted, fontSize: 13 }}>· Agentive softphone</span></span> : picked
             ? <span><b style={{ letterSpacing: 0.3 }}>{picked.calling_number || "No number"}</b> <span style={{ color: G.muted, fontSize: 13 }}>· Line {picked.line_number}</span></span>
-            : <span style={{ color: G.muted }}>{office ? (lines.length ? "Pick the number you'll call from…" : "This office has no numbers yet") : "Pick the office first"}</span>}
+            : <span style={{ color: G.muted }}>{office ? (lines.length || softphone ? "Pick the number you'll call from…" : "This office has no numbers yet") : "Pick the office first"}</span>}
           <span aria-hidden style={{ color: G.sub, fontSize: 12, transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>▼</span>
         </div>
         {open && (
@@ -99,6 +101,14 @@ export default function LinePicker({ offices, officeId, lineId, onOffice, onLine
                 </div>
               );
             })}
+            {softphone && (
+              <div role="option" aria-selected={lineId === SOFTPHONE} onMouseEnter={() => setActive(lines.length)} onClick={() => { onLine(SOFTPHONE); setOpen(false); }}
+                style={{ padding: "10px 10px", borderRadius: 10, cursor: "pointer", borderTop: "1px solid rgba(0,0,0,0.07)",
+                  background: active === lines.length ? "rgba(232,118,26,0.12)" : lineId === SOFTPHONE ? "rgba(232,118,26,0.08)" : "transparent" }}>
+                <b style={{ color: G.ink }}>Other</b><span style={{ color: G.muted, fontSize: 13 }}> · Agentive softphone</span>
+                <span style={{ display: "block", fontSize: 12, color: G.sub }}>Call from this computer, no phone line needed</span>
+              </div>
+            )}
           </div>
         )}
       </div>
